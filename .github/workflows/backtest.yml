@@ -1,0 +1,38 @@
+name: 每周回测信号
+on:
+  schedule:
+    - cron: "30 20 * * 6"     # 每周日北京时间 04:30
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: backtest
+  cancel-in-progress: false
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/checkout@v4
+        with:
+          ref: history
+          path: history
+      - name: 回测（7 个市场，约 5 年日线）
+        run: |
+          mkdir -p history/bt
+          python backtest.py history/bt/backtest.new.json
+          python -c "import json;d=json.load(open('history/bt/backtest.new.json'));assert len(d['markets'])>=4,d['markets'].keys()"
+          mv history/bt/backtest.new.json history/bt/backtest.json
+      - name: 保存结果到 history 分支
+        run: |
+          cd history
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -q -m "backtest $(TZ=Asia/Shanghai date +%F)"
+          for i in 1 2 3; do git push -q && break; git pull -q --rebase; done

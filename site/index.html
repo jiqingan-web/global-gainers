@@ -80,6 +80,12 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:0 24px 30px;ma
 #focus .fb b{font-size:13px;margin-right:4px}
 #focus a{font-size:12px;padding:3px 9px;border-radius:7px;background:var(--chip);color:var(--ink2);text-decoration:none}
 #focus a:hover{color:var(--acc)}
+.bt{font-size:12px;color:var(--mute);line-height:1.7;padding:0 0 8px}
+.bt summary{cursor:pointer;list-style:none}.bt summary::-webkit-details-marker{display:none}
+.bt b.p{color:var(--up)}.bt b.n{color:var(--down)}.bt b.z{color:var(--mute);font-weight:500}
+.bt table{border-collapse:collapse;width:100%;margin-top:4px;font-variant-numeric:tabular-nums}
+.bt td,.bt th{padding:3px 6px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+.bt td:first-child,.bt th:first-child{text-align:left}.bt th{font-weight:500}
 details.help{margin:14px 24px 0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 16px;font-size:13px;color:var(--ink2)}
 details.help summary{cursor:pointer;font-weight:600;color:var(--ink)}
 details.help table{border-collapse:collapse;margin:8px 0;width:100%}
@@ -117,6 +123,7 @@ details.help td:first-child{white-space:nowrap}
     <tr><td class="warnbox">💧 低流动性</td><td>近 30 日日均成交额不足 100 万美元：易被操纵、难进出</td></tr>
   </table>
   <p><b>市场宽度</b>：全市场 90 天上涨的比例、贴近 52 周新高的比例、站上 20 日均线的比例，判断是普涨还是少数股独涨。<b>领涨行业</b>：按行业统计 RS≥90 的强势股占比（全市场平均约 10%），占比越高说明资金越集中在这个行业。</p>
+  <p><b>🧪 历史回测</b>（每个市场卡片里，可展开）：每周模拟一次"当时的榜单前十和标签"，次日收盘买入，看之后 20 / 60 个交易日相对全池平均的超额收益和胜率。95% 置信区间不含 0 才算"显著"，否则显示"无显著差异"。鼠标停在标签上也能看到该标签的历史表现。注意：样本池只包含今天还在交易的股票（幸存者偏差），历史规律未来可能失效。</p>
   <p class="warnbox">⚠️ 本榜只按过去的涨幅排序，标签由固定规则自动生成，不代表看多或看空，也不构成投资建议。研究显示：A 股和 30 天榜的"追涨"历史上更常是反向信号；小盘股、加密货币波动大、可能很快回吐。请自己核实公告和流动性。</p>
 </details>
 <div id="focus"><div class="fb"><b>🔎 今日焦点</b><span id="fitems"></span></div></div>
@@ -126,6 +133,21 @@ details.help td:first-child{white-space:nowrap}
 const NAMES={us:"🇺🇸 美股",crypto:"🪙 加密货币",jp:"🇯🇵 日本股市",cn:"🇨🇳 A股",hk:"🇭🇰 港股",kr:"🇰🇷 韩国股市",tw:"🇹🇼 台湾股市"};
 const SHORT={us:"美股",crypto:"加密",jp:"日股",cn:"A股",hk:"港股",kr:"韩股",tw:"台股"};
 const ORDER=["us","crypto","jp","cn","hk","kr","tw"];
+let BT=null;const TAGID={"🎯":"gong","📍":"high","⚡":"short","📉":"fall","🔥":"hot"};
+const TAGNAME={top:"本榜前十（全部）",clean:"前十中无风险标签的",gong:"🎯 三周期共振",high:"📍 贴近52周新高",short:"⚡ 仅短期暴涨",fall:"📉 高点回落",hot:"🔥 过热"};
+function verdict(x){if(!x||x.n<30||x.mean==null)return["z","样本不足"];return x.lo>0?["p","显著跑赢"]:x.hi<0?["n","显著跑输"]:["z","无显著差异"]}
+const sg=v=>(v>0?"+":"")+v.toFixed(1)+"%";
+function btOf(m,days,id){try{return BT.markets[m].res[String(days)][id]}catch(e){return null}}
+function btTip(m,days,id){const r=btOf(m,days,id);if(!r||!r["20"]||r["20"].mean==null)return"";const a=r["20"],v=verdict(a)[1];
+ return `\n\n🧪 历史回测：本榜前十里带这个标签的，后 20 个交易日相对全池平均超额 ${sg(a.mean)}（中位数 ${sg(a.med)}，胜率 ${a.win}%，95%区间 ${sg(a.lo)}~${sg(a.hi)}，n=${a.n}）→ ${v}`}
+function btCell(x){if(!x||x.mean==null)return`<td colspan="2">样本不足</td>`;const v=verdict(x);return`<td><b class="${v[0]}">${sg(x.mean)}</b></td><td>${x.win}%</td>`}
+function btPanel(m,days){if(!BT||!BT.markets[m])return"";const M=BT.markets[m],r=M.res[String(days)];if(!r)return"";
+ const a=r.top["20"],b=r.top["60"],va=verdict(a),vb=verdict(b);
+ const rows=["top","clean","gong","high","short","fall","hot"].map(id=>{const x=r[id];return`<tr><td>${TAGNAME[id]}</td>${btCell(x&&x["20"])}${btCell(x&&x["60"])}<td>${x&&x["20"]?x["20"].n:0}</td></tr>`}).join("")
+  +(M.res.rs90?`<tr><td>全池 RS≥90（参考）</td>${btCell(M.res.rs90["20"])}${btCell(M.res.rs90["60"])}<td>${M.res.rs90["20"].n||0}</td></tr>`:"");
+ return`<details class="bt"><summary>🧪 <b style="color:var(--ink2)">历史回测</b>：买入本榜前十，后 20 天 <b class="${va[0]}">${va[1]} ${a.mean!=null?sg(a.mean):""}</b>（胜率 ${a.win??"—"}%），后 60 天 <b class="${vb[0]}">${vb[1]} ${b.mean!=null?sg(b.mean):""}</b> <u>详情</u></summary>
+ <table><tr><th>信号</th><th>后20天超额</th><th>胜率</th><th>后60天超额</th><th>胜率</th><th>样本</th></tr>${rows}</table>
+ <div>样本池 ${M.pool} 只（按市值分层抽样）· ${esc(M.span)} 每周模拟一次 · 次日收盘买入 · 已扣成本 ${(BT.cost[m]*100).toFixed(1)}% · 超额 = 相对全池等权平均 · 「显著」= 95% 置信区间不含 0 · 有幸存者偏差（池里只有今天还在的股票）· ${esc(BT.generated)} 更新</div></details>`}
 const $=s=>document.querySelector(s);
 let st={days:90,mkt:"all"};const RES={};
 try{const s=JSON.parse(localStorage.getItem("zfb")||"{}");if(s.days)st.days=s.days;if(s.mkt)st.mkt=s.mkt;if(s.cap==="1e8"||s.cap==="1e9")$("#cap").value=s.cap}catch(e){}
@@ -153,10 +175,11 @@ function rsBadge(sg){if(!sg||sg.rs==null)return"";const r=sg.rs,d=sg.rs_y!=null?
  if(sg.p30!=null)tip+=`\n涨幅百分位：30天 ${sg.p30} / 90天 ${sg.p90} / 180天 ${sg.p180??"—"}`;
  return`<div class="rsb ${cls}" title="${esc(tip)}">RS${r}<small>${d==null?"":d>0?"▲"+d:d<0?"▼"+(-d):"—"}</small></div>`}
 function card(m){const d=document.createElement("section");d.className="card";d.id="c-"+m;d.innerHTML=`<h2>${NAMES[m]} <span class="meta"></span></h2><div class="state"><span class="spin"></span>正在加载…</div>`;return d}
+let CUR="us";
 function item(it,i,days){
  const tags=(it.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("");
  const oth=["30","90","120","180"].filter(k=>k!=String(days)).map(k=>{const v=it.periods[k];return`${k}天 <i class="${v==null?"":v>=0?"u":"d"}">${pct(v)}</i>`}).join("　");
- const sigs=(it.sigtags||[]).map(t=>`<span class="sg ${t.k}" title="${esc(t.tip)}">${esc(t.t)}</span>`).join("");
+ const sigs=(it.sigtags||[]).map(t=>{const id=TAGID[[...t.t][0]];return`<span class="sg ${t.k}" title="${esc(t.tip+(id?btTip(CUR,days,id):""))}">${esc(t.t)}</span>`}).join("");
  const fh=it.sig&&it.sig.from_high!=null&&it.sig.from_high>-0.25&&it.sig.from_high<-0.05?`<span class="c"><em>距高点</em>${(it.sig.from_high*100).toFixed(0)}%</span>`:"";
  const chips=[finChips(it.fin),fh,it.cap_usd?`<span class="c"><em>市值</em>${usd(it.cap_usd)}</span>`:"",it.vol_usd?`<span class="c"><em>24h成交</em>${usd(it.vol_usd)}</span>`:""].join("");
  const n=it.news&&it.news.title?`<div class="news">📰 <a href="${esc(it.news.url)}" target="_blank" title="${esc(it.news.title)}">${esc(it.news.title)}</a> · ${esc(it.news.date)}</div>`:"";
@@ -169,7 +192,7 @@ function item(it,i,days){
 function mkPanel(res){const b=res.breadth;let h="";
  if(b){const dy=(b.up90-b.up90_y);h+=`<div class="mk">📊 <b>市场宽度</b>（${b.n} 只）：90 天上涨 <b>${b.up90}%</b>${Math.abs(dy)>=0.1?(dy>0?" ↑":" ↓")+Math.abs(dy).toFixed(1):""} · 贴近52周新高 <b>${b.near_high}%</b> · 站上20日线 <b>${b.above20}%</b></div>`}
  if(res.industries&&res.industries.length){h+=`<div class="mk">🔥 <b>领涨${res.market=="crypto"?"板块":"行业"}</b>（RS≥90 强势股占比）：`+res.industries.slice(0,5).map(x=>{const d=x.hot-x.hot_y;return`<span class="ind" title="${esc(x.name)}：${x.size} 只中 ${x.hot} 只 RS≥90（前一交易日 ${x.hot_y} 只），行业 RS 中位数 ${x.med}">${esc(x.name)} <i>${Math.round(100*x.hot/x.size)}%</i>${d?` ${d>0?"↑":"↓"}${Math.abs(d)}`:""}</span>`}).join("")+`</div>`}
- if(res.note)h+=`<div class="note">📚 ${esc(res.note)}</div>`;return h}
+ if(res.note)h+=`<div class="note">📚 ${esc(res.note)}</div>`;h+=btPanel(res.market,res.days);return h}
 function dropHtml(res){const d=res.dropped;
  if(d==null)return`<div class="drop">🕓 每日快照从 2026-12-06 开始积累，「新上榜 / 连续在榜 / 跌出前十」明天起显示</div>`;
  if(!d.items.length)return`<div class="drop">✅ 与 ${esc(d.date)} 相比，没有标的跌出前十</div>`;
@@ -179,7 +202,7 @@ function render(m,res){const c=$("#c-"+m);if(!c)return;c.querySelectorAll(".stat
  RES[m]=res;
  c.querySelector(".meta").textContent=`${res.days}天涨幅 · 入选池 ${res.universe} 只 · ${res.updated.slice(5,16)}`;
  c.insertAdjacentHTML("beforeend",`<div class="mkw">${mkPanel(res)}</div>`);
- c.insertAdjacentHTML("beforeend",res.items.length?`<div class="list">${res.items.map((it,i)=>item(it,i,res.days)).join("")}</div>`:`<div class="state">没有符合条件的标的</div>`);
+ c.insertAdjacentHTML("beforeend",res.items.length?`<div class="list">${(CUR=m,res.items.map((it,i)=>item(it,i,res.days)).join(""))}</div>`:`<div class="state">没有符合条件的标的</div>`);
  if(res.items.length)c.insertAdjacentHTML("beforeend",dropHtml(res))}
 function focus(){const out=[];
  for(const m of ORDER){const r=RES[m];if(!r)continue;r.items.forEach((it,i)=>{const ks=(it.sigtags||[]).map(t=>t.t);
@@ -189,6 +212,7 @@ function focus(){const out=[];
 let runId=0;
 async function run(fresh){const id=++runId;const ms=st.mkt=="all"?ORDER:[st.mkt];const out=$("#out");out.className=ms.length==1?"single":"";out.innerHTML="";for(const k in RES)delete RES[k];ms.forEach(m=>out.appendChild(card(m)));
  const go=$("#go");go.disabled=true;go.textContent="加载中…";
+ if(!BT){try{const r=await fetch("data/backtest.json?v="+Date.now(),{cache:"no-store"});if(r.ok)BT=await r.json()}catch(e){}}
  await Promise.all(ms.map(async m=>{let res;
    try{const r=await fetch(`data/${m}_${st.days}_${$("#cap").value}.json?v=${Date.now()}`,{cache:"no-store"});if(!r.ok)throw 0;res=await r.json()}catch(e){res={error:"数据加载失败，请检查网络后再点一次"}}
    if(id===runId)render(m,res)}));
