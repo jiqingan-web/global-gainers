@@ -431,6 +431,8 @@ def _coingecko_desc(base, name):
     c = cg("https://api.coingecko.com/api/v3/coins/%s?localization=false&tickers=false&market_data=false"
            "&community_data=false&developer_data=false" % coins[0]["id"])
     en = re.sub(r"<[^>]+>", "", (c.get("description") or {}).get("en") or "")
+    if re.search(r"coingecko|update request", en[:200], re.I):   # 占位/无效描述
+        return ""
     return shorten(translate(en_first_sentence(en, [name])), 70)
 
 def business(mkey, r):
