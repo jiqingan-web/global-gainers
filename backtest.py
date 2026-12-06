@@ -38,7 +38,7 @@ def pool(mkey):
         r = dict(zip(cols, row["d"])); r["tv"] = row["s"]
         desc = r.get("description") or ""
         if mkey == "crypto" and (g.CRYPTO_EXCLUDE & set(r.get("crypto_common_categories") or [])
-                                 or g.re.search(r"tokeni[sz]ed|xstock|wrapped|staked|bridged|\bgold\b|usd", desc, g.re.I)):
+                                 or g.re.search(r"tokeni[sz]ed|xstock|wrapped|staked|bridged|\bgold\b", desc, g.re.I)):
             continue
         rows.append(r)
     n = POOL_N.get(mkey, DEFAULT_POOL)
@@ -73,6 +73,11 @@ def load(mkey, rows):
         return r["tv"], None
     with ThreadPoolExecutor(max_workers=6) as ex:
         out = dict(x for x in ex.map(one, rows) if x[1])
+    bad = [s for s, pts in out.items()            # 单日 +150% / -75% 多半是合股拆股没复权等数据错误
+           if any(not (-0.75 < pts[i][1] / pts[i - 1][1] - 1 < 1.5) for i in range(1, len(pts)))]
+    for s in bad:
+        out.pop(s)
+    print(mkey, "剔除疑似错误数据", len(bad), flush=True)
     return out
 
 def pct_map(vals):
@@ -141,10 +146,14 @@ def run_market(mkey):
             w = sum(wt for v, wt in parts if v is not None)
             raw[s] = sum(v * wt for v, wt in parts if v is not None) / w if w >= .6 else None
         rs = pct_map(raw)
-        bench = {h: [fr[h] for fr in fwd.values() if h in fr] for h in HS}
-        bmean = {h: sum(v) / len(v) for h, v in bench.items() if len(v) >= 20}
-        if len(bmean) < len(HS):
+        bench = {h: sorted(fr[h] for fr in fwd.values() if h in fr) for h in HS}
+        if any(len(v) < 20 for v in bench.values()):
             continue
+        clip = {h: (v[int(len(v) * .01)], v[int(len(v) * .99) - 1]) for h, v in bench.items()}   # 1%/99% 截尾
+        for fr in fwd.values():
+            for h in list(fr):
+                fr[h] = min(max(fr[h], clip[h][0]), clip[h][1])
+        bmean = {h: sum(min(max(x, clip[h][0]), clip[h][1]) for x in v) / len(v) for h, v in bench.items()}
         cost = COST[mkey]
         def add(key, s):
             if s not in fwd or feats[s].get("nobuy"):
