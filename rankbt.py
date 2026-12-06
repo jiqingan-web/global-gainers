@@ -22,7 +22,7 @@ import numpy as np
 import gainers as g
 
 COST = {"us": 0.001, "cn": 0.003, "hk": 0.003, "jp": 0.001, "kr": 0.003, "tw": 0.004}
-INDEX = {"us": "^GSPC", "cn": "000300.SS", "hk": "^HSI", "jp": "^N225", "kr": "^KS11", "tw": "^TWII"}
+INDEX = {"us": "^GSPC", "cn": "000001.SS", "hk": "^HSI", "jp": "^N225", "kr": "^KS11", "tw": "^TWII"}
 LIMIT_UP = {"cn": 0.095, "tw": 0.095}
 NS = (50, 100, 300, 500)
 RISES = (10, 20, 40)
@@ -240,14 +240,17 @@ def run(mk):
     # 大盘环境
     regime = np.full(T, np.nan)
     ic = chart(INDEX[mk])
-    if ic:
+    if ic and len(ic[0]) > 300:
         ip = {p[0]: p[1] for p in ic[0]}
         iser = np.array([ip.get(d, np.nan) for d in ref])
         for k in range(1, T):
             if np.isnan(iser[k]):
                 iser[k] = iser[k - 1]
         for k in range(200, T):
-            regime[k] = 1.0 if iser[k] >= np.nanmean(iser[k - 199:k + 1]) else 0.0
+            w = iser[k - 199:k + 1]
+            if np.isnan(iser[k]) or np.isnan(w).sum() > 20:
+                continue
+            regime[k] = 1.0 if iser[k] >= np.nanmean(w) else 0.0
     sector = [meta[s].get("sector") or "其他" for s in syms]
     cost = COST[mk]
     start = max(LOOK, 61)
@@ -354,7 +357,7 @@ def simulate(ks, js, D, nobuy, cost, ref):
     基准 = 全池等权、每 HOLD 天再平衡一次（与事件研究的买入持有口径一致，避免每日再平衡的价差反弹假收益）"""
     T, N = D.shape
     Dz = np.nan_to_num(D)
-    before = np.zeros(T); after = np.zeros(T); cn = np.zeros(T)
+    before = np.zeros(T); after = np.zeros(T); cn = np.zeros(T); trades = []
     for k, j in zip(ks, js):
         if nobuy[k, j] or k + 2 >= T:
             continue
@@ -363,6 +366,7 @@ def simulate(ks, js, D, nobuy, cost, ref):
         prev = np.concatenate([[1.0], gv[:-1]])
         before[a:b] += prev; after[a:b] += gv; cn[a:b] += 1
         after[a] -= cost                      # 往返成本在买入时一次扣
+        trades.append(gv[-1] - 1 - cost)
     bench = np.zeros(T)
     for a in range(1, T, HOLD):
         b = min(T, a + HOLD)
@@ -397,6 +401,9 @@ def simulate(ks, js, D, nobuy, cost, ref):
             "t": round(float(ex.mean() / sd * np.sqrt(len(ex))) if sd > 0 else 0, 2),
             "mdd": round(mdd * 100, 1), "invested": round(float((cn_ > 0).mean()) * 100, 1),
             "avg_n": round(float(cn_[cn_ > 0].mean()) if (cn_ > 0).any() else 0, 1),
+            "trades": len(trades), "trade_med": round(float(np.median(trades)) * 100, 1) if trades else None,
+            "trade_win": round(float((np.array(trades) > 0).mean()) * 100, 1) if trades else None,
+            "top10": round(float(np.sort(trades)[-10:].sum() / np.sum(trades) * 100)) if trades and np.sum(trades) > 0 else None,
             "yearly": {y: round((v[0] / v[1] - 1) * 100, 1) for y, v in yearly.items()},
             "curve": curve}
 
