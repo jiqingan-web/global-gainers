@@ -236,7 +236,7 @@ def run(mk):
     dv20 = wsum(Vz, 20); dv20[:-1] = dv20[1:]          # 含当天的近 20 日
     dvp = np.full((T, N), np.nan); dvp[20:] = wsum(Vz, 60)[:-20] if T > 20 else np.nan
     with np.errstate(invalid="ignore", divide="ignore"):
-        vr = dv20 / dvp
+        vr = (dv20 / 20) / (dvp / 60)                   # 日均成交额之比
     # 大盘环境
     regime = np.full(T, np.nan)
     ic = chart(INDEX[mk])
