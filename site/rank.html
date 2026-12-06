@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="市值排名突破（首次进入前N名、跌出前N名、60天排名大幅上升）之后 20/60/120 个交易日的超额收益：美股、A股、港股，含动量对照、条件分组与模拟策略">
+<title>市值排名突破</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#15171b;--ink2:#41464f;--mute:#8b919b;--line:#eceef1;--up:#e0352b;--upbg:#fdecea;--down:#139a4a;--downbg:#e7f6ed;--acc:#2a5bd7;--accbg:#eaf0fd;--chip:#f2f3f6;--warn:#b85c00;--warnbg:#fff1e0;--grid:#e3e5e9;--bench:#9aa0aa}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d0f13;--card:#161920;--ink:#eceef1;--ink2:#c3c8d0;--mute:#868d98;--line:#242832;--up:#ff5d52;--upbg:#3a1a19;--down:#38c978;--downbg:#14301f;--acc:#7397ff;--accbg:#1c2540;--chip:#20242d;--warn:#f0a050;--warnbg:#3a2a14;--grid:#2a2e38;--bench:#6d7480}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:var(--acc)}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:10px 20px}
+.top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+h1{font-size:17px;margin:0}
+.sub{color:var(--mute);font-size:11.5px}
+.bar{display:flex;gap:8px;margin-top:8px;overflow-x:auto;scrollbar-width:none}
+.bar::-webkit-scrollbar{display:none}
+.seg{display:inline-flex;flex:none;background:var(--chip);border-radius:8px;padding:2px}
+.seg button{border:0;background:none;color:var(--mute);padding:4px 10px;border-radius:6px;cursor:pointer;font:inherit;white-space:nowrap}
+.seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+main{max-width:1080px;margin:0 auto;padding:6px 20px 40px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-top:12px}
+h2{font-size:15px;margin:0 0 6px}
+h3{font-size:13px;margin:12px 0 4px}
+p{margin:6px 0;color:var(--ink2)}
+.note{color:var(--mute);font-size:12px}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--mute);font-weight:500;font-size:12px;border-top:0}
+td:first-child,th:first-child{text-align:left}
+.pos{color:var(--up)} .neg{color:var(--down)} .ns{color:var(--mute)}
+.sig{display:inline-block;font-size:10.5px;padding:0 5px;border-radius:4px;margin-left:4px;font-weight:600}
+.sig.p{background:var(--upbg);color:var(--up)} .sig.n{background:var(--downbg);color:var(--down)}
+.ci{display:block;width:150px;height:14px}
+.concl{background:var(--accbg);border-color:transparent}
+.concl li{margin:4px 0;color:var(--ink)}
+.warn{background:var(--warnbg);border-color:transparent}
+.warn li{margin:3px 0;color:var(--ink2)}
+select{font:inherit;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--ink2);margin:4px 0}
+.legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
+#curve{position:relative}
+#curve svg{width:100%;height:240px;display:block}
+#tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);display:none;white-space:nowrap}
+.kpis{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.kpi{background:var(--chip);border-radius:8px;padding:6px 10px;min-width:96px}
+.kpi b{display:block;font-size:16px}
+.kpi span{font-size:11px;color:var(--mute)}
+@media (max-width:600px){header,main{padding-left:16px;padding-right:16px}section{padding:10px 12px}.ci{width:90px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>市值排名突破</h1><span class="sub" id="stamp">读取中…</span><a class="sub" href="./">← 返回涨幅榜</a></div>
+  <div class="bar">
+    <div class="seg" id="mk"></div>
+    <div class="seg" id="ver"><button data-v="hist" class="on">历史股本市值</button><button data-v="cur">现价×当前股本</button></div>
+    <div class="seg" id="hz"><button data-v="20">20天</button><button data-v="60" class="on">60天</button><button data-v="120">120天</button></div>
+  </div>
+</header>
+<main>
+<section class="concl" id="concl"></section>
+<section>
+  <h2>总体结论</h2>
+  <ul>
+    <li><b>能不能直接做成买入策略？目前证据不够。</b>唯一较好的候选是美股“首次进入前300名”（在大盘处于200日线上方时），事件层面显著，但组合层面超额 t≈1.1、只有约 170 笔交易，邻近门槛不一致，需要更长、含退市股的数据再验证。</li>
+    <li><b>更可靠的用途是当“回避信号”</b>：A股排名短期跳升（放量时最明显）、美股小盘排名暴涨、港股跌出前300名，之后都显著跑输，并且扣掉同等涨幅的对照组后依然跑输。</li>
+    <li><b>和单纯涨幅动量比：</b>多数“首次进入/跌出前N名”事件在对照组调整后归零，说明它们主要就是涨幅动量本身；有增量信息的只有美股“进入前300名”（正）和A股“排名大幅上升”（负）。</li>
+    <li><b>历史股本 vs 现价×当前股本：</b>方向基本一致，但历史股本口径普遍更弱（如美股进入前100名从显著变为不显著、进入前300名策略年化从 46% 降到 29%）。简单口径会夸大效果，应以历史股本口径为准。</li>
+    <li><b>多重比较：</b>全部 372 个格子中 73 个“显著”，远多于纯随机预期的约 19 个，但主要集中在A股排名上升类事件（样本上万）；其他市场单个格子的显著性要打折看。</li>
+  </ul>
+</section>
+
+
+<section>
+  <h2>事件之后的超额收益</h2>
+  <p class="note">每行是一类事件。<b>相对全市场</b> = 次日收盘买入、持有到期的收益 − 交易成本 − 同期全池等权平均。<b>相对动量对照</b> = 再减去“同一天、60天涨幅在同一十分位、排名在门槛附近但没触发事件”的股票，衡量排名突破<b>在涨幅动量之外</b>有没有增量信息。横条为 95% 置信区间，不跨 0 才标“显著”。跌出类事件不扣成本（它是回避信号）。</p>
+  <div class="tw"><table id="evt"></table></div>
+</section>
+
+<section>
+  <h2>条件分组</h2>
+  <p class="note">同一类事件按附加条件拆开看。样本少于 20 的分组不显示数值；分组越多，偶然“显著”的概率越高，单个分组显著要打折看。</p>
+  <div style="margin:6px 0"><select id="ce"></select></div>
+  <div class="tw"><table id="cond"></table></div>
+</section>
+
+<section>
+  <h2>做成策略会怎样</h2>
+  <p class="note">规则：信号次日收盘买入、等权持有 60 个交易日、扣成本；同时持有多只时等权；没有持仓的日子按全池等权计（超额为 0）。基准 = 全池等权、每60天再平衡。逐笔数字是单笔持有60天的收益（未减基准）；“前10笔占总盈利”接近或超过100%，说明收益全靠少数几只暴涨股，可复制性差。</p>
+  <div style="margin:6px 0"><select id="se"></select></div>
+  <div class="kpis" id="kpi"></div>
+  <div class="legend"><span><i style="background:var(--acc)"></i>策略</span><span><i style="background:var(--bench)"></i>全池等权基准</span></div>
+  <div id="curve"><svg id="svg" role="img" aria-label="策略净值与基准净值"></svg><div id="tip"></div></div>
+  <h3>逐年超额（策略/基准 − 1）</h3>
+  <div class="tw"><table id="yr"></table></div>
+</section>
+
+<section>
+  <h2>两种市值口径差多少</h2>
+  <p class="note">同一只股票在 ±10 个交易日内两种口径都触发，算“重合”。重合度越高，说明历史股本修正对事件影响越小，排名突破越接近单纯的相对涨幅。</p>
+  <div class="tw"><table id="ovl"></table></div>
+</section>
+
+<section class="warn">
+  <h2>方法与局限（请务必读）</h2>
+  <ul id="lim">
+    <li><b>幸存者偏差：</b>股票池是“今天仍上市、今天市值≥1亿美元”的普通股。过去在前列、后来退市或跌没了的公司不在样本里：它们既不会出现在事件中（多半是坏结果），还会让其他股票当时的排名偏高。这会让“进入前N名”的结果<b>偏乐观</b>、“跌出前N名”的结果偏不悲观。免费数据无法修正，只能如实说明。</li>
+    <li><b>历史股本：</b>“历史股本市值” = 当日收盘价 × 今天总股本 × (Yahoo 历史股本 / 最新股本)。Yahoo 只有约 4 年的年报股本和最近 5 个季度的季报股本；季报日期后 60 天、年报后 90 天才生效（模拟当时能看到的数），更早的年份用最早一期回填，仍有少量前视。股本比值超出 0.2~5 倍的数据点视为异常丢弃。</li>
+    <li><b>“现价×当前股本”口径：</b>历史排名完全由价格的相对变化决定，股本变动（增发、回购）被提前计入，有前视；它的排名突破几乎等于“相对涨幅突破”。两种口径一起看，差异就是股本变动带来的那一部分。</li>
+    <li><b>样本期短：</b>约 4.5 年日线、扣掉 120 天回看后只有约 4 年事件，只覆盖一两轮市场周期。区间按 max(20,持有期) 个交易日分块自助法估计，持有期重叠和同期事件相关已考虑，但 120 天的有效独立样本很少，置信区间偏宽是正常的。</li>
+    <li><b>多重比较：</b>3 个市场 × 2 口径 × 10 类事件 × 3 个持有期 × 多个分组，偶然出现几个“显著”是预期中的事。只有在多个持有期、两种口径都同向显著的结论才值得认真对待。</li>
+    <li><b>A股大盘环境</b>用上证综指（Yahoo 的沪深300历史数据缺失）。</li>
+    <li><b>交易假设：</b>成本按美股 0.1%、A股/港股 0.3% 单次往返粗估；A股次日涨幅≥9.5% 视为买不进而跳过；未考虑冲击成本、港股小盘的流动性、停牌。收益已做每日 1%/99% 截尾，剔除了单日 +150%/−75% 的疑似错误序列。</li>
+  </ul>
+</section>
+</main>
+<script>
+window.CONCL={
+ us:["<b>首次进入前300名</b>是唯一像样的买入信号：60天相对动量对照的超额，历史股本口径 +4.9% [+1.0, +9.3]，当前股本口径 +7.3% [+2.1, +12.5]，120天也为正，说明<b>不只是涨幅动量</b>。但相邻门槛不一致（进入前500名反而略负，前100名只在当前股本口径显著），且只在大盘位于200日线上方时成立（线下20个样本为 −6.9%），偶然的可能不小。放量突破的更强（38个样本，相对对照 60天 +9.2%、120天 +9.4%），但样本太少。",
+     "做成策略（持有60天）：历史股本口径年化 28.8% vs 基准 16.6%，超额 t=1.13，<b>不显著</b>；逐笔中位数 +2.4%、胜率 57%，盈利不靠少数几只。当前股本口径更好看（46.1%，t=2.06），但它含股本前视，应以历史股本口径为准。",
+     "<b>60天排名百分位升≥20</b>（多为医疗技术、技术服务的小盘暴涨股）之后显著跑输：相对动量对照 60天 −5.9% [−10.6, −0.9]，120天 −7.5%。适合当<b>回避信号</b>。",
+     "跌出前300/500名后 120 天相对全市场约 −5%，但扣掉动量后大多不显著，即跌出本身没带来多少额外信息。"],
+ cn:["<b>本研究最稳的结论：A股市值排名短期大幅上升之后显著跑输。</b>60天排名百分位升≥20：60天相对全市场 −7.4% [−9.8, −4.7]，相对动量对照仍 −3.6% [−4.8, −2.6]；升≥10、升≥40 同向；两种市值口径、20/60/120天、大盘在年线上下全部一致。",
+     "差距主要在<b>放量</b>时：放量组（近20日日均成交额≥之前60日的1.5倍，约占3/4）60天相对全市场 −8.2%、相对动量对照 −4.4%，都显著；未放量组扣掉动量后 −1.3%，已不显著。也就是说，“放量 + 排名跳升”在涨幅之外还多带一层负面信息，符合A股短期反转强、追涨资金后续退潮的规律。",
+     "首次进入前50/100/300/500名：<b>没有正超额</b>，前300/500名 60天约 −4%（多数不显著），做成策略年化跑输基准 7~18 个百分点。",
+     "可用的方式是<b>回避或减仓</b>，不是买入；A股融券难，做空端很难实现。"],
+ hk:["<b>跌出前300名</b>后显著跑输：60天相对全市场 −6.4%/−7.2%（两种口径），相对动量对照 −4.0%/−4.2%，都显著。可作为减仓信号。",
+     "<b>首次进入前100名</b>之后反而偏弱（60天 −3.8%/−6.1%），做成策略年化约 −22%，大盘在年线下时更差。",
+     "排名上升≥20的策略回测看起来很诱人（年化 42%~82%），但<b>不可信</b>：逐笔收益中位数 −8.7%、胜率仅 40%，<b>全部盈利来自其中 10 笔</b>（港股小盘的个别暴涨），事件研究层面也不显著。这类“彩票型”结果最容易在实盘中消失。",
+     "港股股票池只有约 970 只，前300/500名已覆盖大半个市场，结论的统计力比美股和A股弱。"]
+};
+</script>
+<script>
+const MK={us:"美股",cn:"A股",hk:"港股"};
+const EV={enter50:"首次进入前50",enter100:"首次进入前100",enter300:"首次进入前300",enter500:"首次进入前500",
+  rise10:"60天排名百分位升≥10",rise20:"60天排名百分位升≥20",rise40:"60天排名百分位升≥40",
+  exit50:"跌出前50",exit100:"跌出前100",exit300:"跌出前300",exit500:"跌出前500"};
+const ORDER=Object.keys(EV);
+const SECZH={"Electronic Technology":"电子技术","Technology Services":"技术服务","Finance":"金融","Health Technology":"医疗技术","Health Services":"医疗服务","Consumer Non-Durables":"非耐用消费品","Consumer Durables":"耐用消费品","Consumer Services":"消费服务","Retail Trade":"零售","Producer Manufacturing":"制造业","Process Industries":"加工工业","Non-Energy Minerals":"非能源矿产","Energy Minerals":"能源矿产","Industrial Services":"工业服务","Utilities":"公用事业","Transportation":"运输","Communications":"通信","Distribution Services":"分销","Commercial Services":"商业服务","Miscellaneous":"其他","Government":"政府"};
+const CONCL=window.CONCL||{};
+let D=null,st={mk:"us",ver:"hist",h:"60",ce:"enter500",se:"enter500"};
+try{const s=JSON.parse(localStorage.getItem("rb_st")||"{}");Object.assign(st,s)}catch(e){}
+const save=()=>{try{localStorage.setItem("rb_st",JSON.stringify(st))}catch(e){}};
+const f=(x,d=1)=>x==null?"–":(x>0?"+":"")+x.toFixed(d);
+const cls=s=>!s||s.mean==null?"ns":(s.lo>0?"pos":s.hi<0?"neg":"ns");
+function sig(s){if(!s||s.mean==null)return"";if(s.lo>0)return'<span class="sig p">显著正</span>';if(s.hi<0)return'<span class="sig n">显著负</span>';return""}
+function ciSvg(s,R){if(!s||s.mean==null)return"";const W=150,x=v=>Math.max(2,Math.min(W-2,(v+R)/(2*R)*W));
+  const c=s.lo>0?"var(--up)":s.hi<0?"var(--down)":"var(--mute)";
+  return `<svg class="ci" viewBox="0 0 ${W} 14" preserveAspectRatio="none"><line x1="${W/2}" x2="${W/2}" y1="0" y2="14" stroke="var(--grid)" stroke-width="1"/><line x1="${x(s.lo)}" x2="${x(s.hi)}" y1="7" y2="7" stroke="${c}" stroke-width="2" stroke-linecap="round"/><circle cx="${x(s.mean)}" cy="7" r="4" fill="${c}" stroke="var(--card)" stroke-width="2"/></svg>`}
+function cell(s,R){if(!s||s.mean==null)return`<td class="ns">样本${s?s.n:0}</td><td></td><td></td>`;
+  return `<td class="${cls(s)}" title="中位数 ${f(s.med)}%，分块数 ${s.blocks}">${f(s.mean)}%${sig(s)}<div class="note">[${f(s.lo)}, ${f(s.hi)}]</div></td><td>${ciSvg(s,R)}</td><td>${s.win}%</td>`}
+function rangeOf(objs){let m=4;objs.forEach(s=>{if(s&&s.mean!=null)m=Math.max(m,Math.abs(s.lo),Math.abs(s.hi))});return Math.ceil(m)}
+function segs(){
+  document.getElementById("mk").innerHTML=Object.keys(MK).filter(k=>D.markets[k]).map(k=>`<button data-v="${k}" class="${k==st.mk?"on":""}">${MK[k]}</button>`).join("");
+  for(const id of ["mk","ver","hz"]){const el=document.getElementById(id);el.querySelectorAll("button").forEach(b=>{
+    const key=id=="hz"?"h":id;b.classList.toggle("on",b.dataset.v==st[key]);b.onclick=()=>{st[key]=b.dataset.v;save();render()}})}
+}
+function render(){
+  if(!D.markets[st.mk])st.mk=Object.keys(D.markets)[0];
+  segs();
+  const M=D.markets[st.mk],V=M.versions[st.ver],h=st.h;
+  document.getElementById("stamp").textContent=`${MK[st.mk]} · 股票池 ${M.used} 只 · 事件期 ${M.span} · 每周更新于 ${D.generated}`;
+  const c=CONCL[st.mk];
+  document.getElementById("concl").innerHTML=`<h2>${MK[st.mk]}：结论</h2>`+(c?`<ul>${c.map(x=>`<li>${x}</li>`).join("")}</ul>`:'<p>结论见下方表格。</p>');
+  // 事件表
+  const keys=ORDER.filter(k=>V.events[k]);
+  const all=[];keys.forEach(k=>{all.push(V.events[k][h].mkt,V.events[k][h].ctl)});const R=rangeOf(all);
+  let t=`<tr><th>事件</th><th>样本</th><th>相对全市场</th><th>95%区间 (±${R}%)</th><th>胜率</th><th>相对动量对照</th><th>95%区间</th><th>胜率</th></tr>`;
+  keys.forEach(k=>{const e=V.events[k][h];t+=`<tr><td>${EV[k]}</td><td>${e.mkt.n}</td>${cell(e.mkt,R)}${cell(e.ctl,R)}</tr>`});
+  document.getElementById("evt").innerHTML=t;
+  // 条件
+  const ck=Object.keys(V.cond).filter(k=>EV[k]).sort((a,b)=>ORDER.indexOf(a)-ORDER.indexOf(b));
+  if(!V.cond[st.ce])st.ce=ck[0];
+  document.getElementById("ce").innerHTML=ck.map(k=>`<option value="${k}" ${k==st.ce?"selected":""}>${EV[k]}</option>`).join("");
+  document.getElementById("ce").onchange=e=>{st.ce=e.target.value;save();render()};
+  const C=V.cond[st.ce]||{};
+  const grp={vol:"成交额",run:"突破前60天涨幅",reg:"大盘环境",sec:"行业"};
+  const order=["vol:放量","vol:未放量","run:<20%","run:20-50%","run:≥50%","reg:大盘在200日线上","reg:大盘在200日线下"];
+  const tags=Object.keys(C).sort((a,b)=>{const ia=order.indexOf(a),ib=order.indexOf(b);if(ia>=0||ib>=0)return(ia<0?99:ia)-(ib<0?99:ib);return(C[b][h].mkt.n||0)-(C[a][h].mkt.n||0)});
+  const R2=rangeOf(tags.flatMap(k=>[C[k][h].mkt,C[k][h].ctl]));
+  let t2=`<tr><th>分组</th><th>样本</th><th>相对全市场</th><th>95%区间 (±${R2}%)</th><th>胜率</th><th>相对动量对照</th><th>95%区间</th><th>胜率</th></tr>`;let last="";
+  tags.forEach(k=>{const [g,v]=k.split(":");const e=C[k][h];if(g=="sec"&&(e.mkt.n||0)<20)return;
+    if(g!=last){t2+=`<tr><td colspan="8" style="color:var(--mute);font-size:12px;padding-top:10px">${grp[g]}</td></tr>`;last=g}
+    t2+=`<tr><td>${g=="sec"?(SECZH[v]||v):(g=="vol"?(v=="放量"?"放量（近20日≥之前60日×1.5）":"未放量"):v)}</td><td>${e.mkt.n}</td>${cell(e.mkt,R2)}${cell(e.ctl,R2)}</tr>`});
+  document.getElementById("cond").innerHTML=t2;
+  // 策略
+  const sk=Object.keys(V.strat).filter(k=>EV[k]&&V.strat[k].ann!=null).sort((a,b)=>ORDER.indexOf(a)-ORDER.indexOf(b));
+  if(!V.strat[st.se]||V.strat[st.se].ann==null)st.se=sk[0];
+  document.getElementById("se").innerHTML=sk.map(k=>`<option value="${k}" ${k==st.se?"selected":""}>${EV[k]}</option>`).join("");
+  document.getElementById("se").onchange=e=>{st.se=e.target.value;save();render()};
+  const S=V.strat[st.se];
+  if(S){
+    const ex=S.ann-S.bench;
+    document.getElementById("kpi").innerHTML=[["策略年化",f(S.ann)+"%"],["基准年化",f(S.bench)+"%"],["年化超额",`<span class="${S.t>=2?"pos":S.t<=-2?"neg":""}">${f(ex)}%</span>`],["信息比率",S.ir.toFixed(2)],["超额t值",S.t.toFixed(2)],["相对最大回撤",S.mdd+"%"],["有持仓天数",S.invested+"%"],["平均持仓",S.avg_n+" 只"],["交易笔数",S.trades],["逐笔中位数",f(S.trade_med)+"%"],["逐笔胜率",S.trade_win+"%"],["前10笔占总盈利",S.top10==null?"总亏损":S.top10+"%"]]
+      .map(([a,b])=>`<div class="kpi"><b>${b}</b><span>${a}</span></div>`).join("");
+    drawCurve(S.curve);
+    const ys=Object.keys(S.yearly);
+    document.getElementById("yr").innerHTML=`<tr>${ys.map(y=>`<th>${y}</th>`).join("")}</tr><tr>${ys.map(y=>`<td class="${S.yearly[y]>0?"pos":"neg"}">${f(S.yearly[y])}%</td>`).join("")}</tr>`;
+  }
+  // 重合
+  let t3=`<tr><th>事件</th><th>历史股本口径</th><th>当前股本口径</th><th>同日重合</th><th>±10天重合</th><th>重合率</th></tr>`;
+  ORDER.filter(k=>M.overlap[k]).forEach(k=>{const o=M.overlap[k];t3+=`<tr><td>${EV[k]}</td><td>${o.hist}</td><td>${o.cur}</td><td>${o.both}</td><td>${o.near10}</td><td>${o.hist?Math.round(o.near10/o.hist*100):0}%</td></tr>`});
+  t3+=`<tr><td colspan="6" class="note">股本数据覆盖 ${M.shares_hist}/${M.used} 只；4 年内股本变动超过 10% 的 ${M.share_dev.gt10} 只，超过 30% 的 ${M.share_dev.gt30} 只。</td></tr>`;
+  document.getElementById("ovl").innerHTML=t3;
+}
+function drawCurve(cv){
+  const svg=document.getElementById("svg"),W=svg.clientWidth||700,H=240,pl=44,pr=10,pt=10,pb=24;
+  const ys=cv.flatMap(r=>[r[1],r[2]]);let lo=Math.min(...ys),hi=Math.max(...ys);const pad=(hi-lo)*.06;lo-=pad;hi+=pad;
+  const x=i=>pl+i/(cv.length-1)*(W-pl-pr),y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb);
+  let g="";const ticks=5;for(let i=0;i<=ticks;i++){const v=lo+(hi-lo)*i/ticks;g+=`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/><text x="${pl-6}" y="${y(v)+4}" text-anchor="end" font-size="10.5" fill="var(--mute)">${v.toFixed(2)}</text>`}
+  const step=Math.ceil(cv.length/6);cv.forEach((r,i)=>{if(i%step==0)g+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle" font-size="10.5" fill="var(--mute)">${r[0]}</text>`});
+  if(lo<1&&hi>1)g+=`<line x1="${pl}" x2="${W-pr}" y1="${y(1)}" y2="${y(1)}" stroke="var(--mute)" stroke-width="1" stroke-dasharray="3 3"/>`;
+  const path=k=>cv.map((r,i)=>(i?"L":"M")+x(i).toFixed(1)+" "+y(r[k]).toFixed(1)).join("");
+  g+=`<path d="${path(2)}" fill="none" stroke="var(--bench)" stroke-width="2"/><path d="${path(1)}" fill="none" stroke="var(--acc)" stroke-width="2"/>`;
+  const L=cv[cv.length-1];g+=`<text x="${W-pr}" y="${y(L[1])-6}" text-anchor="end" font-size="11" fill="var(--ink)">策略 ${L[1].toFixed(2)}</text><text x="${W-pr}" y="${y(L[2])+(L[2]>L[1]?-6:14)}" text-anchor="end" font-size="11" fill="var(--ink2)">基准 ${L[2].toFixed(2)}</text>`;
+  g+=`<line id="xh" y1="${pt}" y2="${H-pb}" stroke="var(--mute)" stroke-width="1" visibility="hidden"/><circle id="d1" r="4" fill="var(--acc)" stroke="var(--card)" stroke-width="2" visibility="hidden"/><circle id="d2" r="4" fill="var(--bench)" stroke="var(--card)" stroke-width="2" visibility="hidden"/><rect x="${pl}" y="0" width="${W-pl-pr}" height="${H}" fill="transparent" id="hit"/>`;
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.innerHTML=g;
+  const tip=document.getElementById("tip");
+  svg.querySelector("#hit").onpointermove=e=>{const r=svg.getBoundingClientRect();const i=Math.max(0,Math.min(cv.length-1,Math.round((e.clientX-r.left-pl)/(W-pl-pr)*(cv.length-1))));const d=cv[i];
+    const xh=svg.querySelector("#xh");xh.setAttribute("x1",x(i));xh.setAttribute("x2",x(i));xh.setAttribute("visibility","visible");
+    for(const [id,k] of [["d1",1],["d2",2]]){const c=svg.querySelector("#"+id);c.setAttribute("cx",x(i));c.setAttribute("cy",y(d[k]));c.setAttribute("visibility","visible")}
+    tip.style.display="block";tip.innerHTML=`<b>${d[0]}</b><br>策略 ${d[1].toFixed(3)}<br>基准 ${d[2].toFixed(3)}<br>相对 ${f((d[1]/d[2]-1)*100)}%`;
+    const tx=x(i)+12;tip.style.left=(tx+130>W?x(i)-140:tx)+"px";tip.style.top="10px"};
+  svg.querySelector("#hit").onpointerleave=()=>{tip.style.display="none";["xh","d1","d2"].forEach(id=>svg.querySelector("#"+id).setAttribute("visibility","hidden"))};
+}
+(async()=>{
+  try{const r=await fetch("data/rankbt.json?v="+Date.now(),{cache:"no-store"});D=await r.json()}catch(e){document.getElementById("stamp").textContent="数据读取失败";return}
+  render();let rt;addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(render,150)});
+})();
+</script>
+</body>
+</html>
