@@ -1,0 +1,64 @@
+name: 更新涨幅榜
+on:
+  schedule:
+    - cron: "7 * * * *"      # 每小时第 7 分钟
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 恢复公司简介缓存
+        uses: actions/cache/restore@v4
+        with:
+          path: profiles.json
+          key: profiles-${{ github.run_id }}
+          restore-keys: profiles-
+      - name: 先取回线上上一版数据（某组失败时沿用旧数据）
+        run: |
+          base="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data"
+          mkdir -p site/data
+          for m in us crypto jp cn hk kr tw; do for d in 30 90 120 180; do for c in 1e8 1e9; do
+            curl -sf -m 10 "$base/${m}_${d}_${c}.json" -o "site/data/${m}_${d}_${c}.json" || rm -f "site/data/${m}_${d}_${c}.json"
+          done; done; done
+      - name: 计算最新榜单
+        run: python build.py
+      - name: 保存公司简介缓存
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: profiles.json
+          key: profiles-${{ github.run_id }}
+      - name: 防止仓库 60 天无活动后定时任务被 GitHub 自动停用
+        run: |
+          last=$(git log -1 --format=%ct); now=$(date +%s)
+          if [ $((now-last)) -gt $((45*86400)) ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "keepalive" && git push
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

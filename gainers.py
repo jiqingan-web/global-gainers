@@ -1,0 +1,630 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""全球涨幅榜 —— 本地小服务器（只用 Python 自带库，无需安装任何东西）
+数据：TradingView 选股器（全市场初筛） + Yahoo Finance / Binance 日线（精确计算 N 天涨幅）
+"""
+import re, subprocess, http.cookiejar, json, os, sys, time, threading, webbrowser, urllib.request, urllib.parse, urllib.error
+from datetime import datetime, timezone, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+PORT = 8765
+HERE = os.path.dirname(os.path.abspath(__file__))
+UA = {"User-Agent": "Mozilla/5.0"}
+
+MARKETS = {
+    "us":     {"name": "美股",   "tv": "america",   "ccy": "USD", "ex": ["NASDAQ", "NYSE", "AMEX"]},
+    "crypto": {"name": "加密货币", "tv": "coin",     "ccy": "USD", "ex": None},
+    "jp":     {"name": "日本股市", "tv": "japan",    "ccy": "JPY", "ex": ["TSE"]},
+    "cn":     {"name": "A股",    "tv": "china",     "ccy": "CNY", "ex": ["SSE", "SZSE", "BSE"]},
+    "hk":     {"name": "港股",   "tv": "hongkong",  "ccy": "HKD", "ex": ["HKEX"]},
+    "kr":     {"name": "韩国股市", "tv": "korea",    "ccy": "KRW", "ex": ["KRX"]},
+    "tw":     {"name": "台湾股市", "tv": "taiwan",   "ccy": "TWD", "ex": ["TWSE", "TPEX"]},
+}
+PERF_COL = {30: "Perf.1M", 90: "Perf.3M", 180: "Perf.6M"}
+FX_FALLBACK = {"USD": 1, "JPY": 155, "CNY": 7.2, "HKD": 7.8, "KRW": 1400, "TWD": 32}
+
+_cache = {}
+_lock = threading.Lock()
+
+def cache_get(key, ttl):
+    with _lock:
+        v = _cache.get(key)
+    if v and time.time() - v[0] < ttl:
+        return v[1]
+    return None
+
+def cache_put(key, val):
+    with _lock:
+        _cache[key] = (time.time(), val)
+
+def http_json(url, data=None, timeout=15):
+    headers = dict(UA)
+    if data is not None:
+        data = json.dumps(data).encode()
+        headers["Content-Type"] = "application/json"
+    for i in range(3):                      # 网络抖动自动重试
+        try:
+            req = urllib.request.Request(url, data=data, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or i == 2:
+                raise
+        except (urllib.error.URLError, OSError, ValueError):
+            if i == 2:
+                raise
+        time.sleep(1 + i)
+
+# ---------- 汇率（把“最低市值(美元)”换算成本币） ----------
+def fx_rate(ccy):
+    if ccy == "USD":
+        return 1.0
+    key = "fx:" + ccy
+    v = cache_get(key, 6 * 3600)
+    if v:
+        return v
+    try:
+        d = http_json("https://query1.finance.yahoo.com/v8/finance/chart/%s=X?range=5d&interval=1d" % ccy)
+        v = float(d["chart"]["result"][0]["meta"]["regularMarketPrice"])
+    except Exception:
+        v = FX_FALLBACK.get(ccy, 1)
+    cache_put(key, v)
+    return v
+
+# ---------- TradingView 初筛 ----------
+COLS = ["name", "description", "close", "Perf.1M", "Perf.3M", "Perf.6M", "exchange", "currency"]
+FIN_COLS = ["industry.tr", "sector.tr", "total_revenue_yoy_growth_fq", "net_income_yoy_growth_fq",
+            "net_income_fq", "fiscal_period_current", "total_revenue_yoy_growth_ttm", "net_income_yoy_growth_ttm"]
+CRYPTO_MIN_CAP = 3e8      # 加密货币：市值至少 3 亿美元
+CRYPTO_MIN_VOL = 1e7      # 加密货币：24 小时成交额至少 1000 万美元
+CRYPTO_EXCLUDE = {"stablecoins", "asset-backed-stablecoins", "fiat-stablecoins", "algorithmic-stablecoins",
+                  "wrapped-tokens", "rehypothecated-crypto", "asset-backed-tokens"}
+
+def tv_scan(mkey, sort_col, min_cap_usd, n):
+    m = MARKETS[mkey]
+    if mkey == "crypto":
+        cols = COLS[:6] + ["exchange", "base_currency", "market_cap_calc", "crypto_common_categories", "24h_vol_cmc"]
+        flt = [{"left": "market_cap_calc", "operation": "egreater", "right": max(min_cap_usd, CRYPTO_MIN_CAP)},
+               {"left": "24h_vol_cmc", "operation": "egreater", "right": CRYPTO_MIN_VOL},
+               {"left": sort_col, "operation": "nempty"}]
+    else:
+        cols = COLS + ["market_cap_basic"] + FIN_COLS
+        flt = [{"left": "type", "operation": "equal", "right": "stock"},
+               {"left": "typespecs", "operation": "has", "right": ["common"]},
+               {"left": "is_primary", "operation": "equal", "right": True},
+               {"left": "exchange", "operation": "in_range", "right": m["ex"]},
+               {"left": sort_col, "operation": "nempty"}]
+        if min_cap_usd > 0:
+            flt.append({"left": "market_cap_basic", "operation": "egreater",
+                        "right": min_cap_usd * fx_rate(m["ccy"])})
+    body = {"columns": cols, "filter": flt, "range": [0, n],
+            "sort": {"sortBy": sort_col, "sortOrder": "desc"}, "options": {"lang": "zh"}}
+    d = http_json("https://scanner.tradingview.com/%s/scan" % m["tv"], body)
+    out = []
+    for row in d.get("data", []):
+        r = dict(zip(cols, row["d"]))
+        r["tv"] = row["s"]
+        desc = r.get("description") or ""
+        if "TEMP" in desc.upper().split():   # 港股临时并行交易柜台
+            continue
+        if mkey == "crypto" and (CRYPTO_EXCLUDE & set(r.get("crypto_common_categories") or [])
+                                 or re.search(r"tokeni[sz]ed|xstock|wrapped|staked|bridged|\bgold\b", desc, re.I)):
+            continue
+        out.append(r)
+    return out, d.get("totalCount", 0)
+
+# ---------- 日线历史 ----------
+def yahoo_symbol(mkey, r):
+    code, ex = r["name"], r.get("exchange")
+    if mkey == "us":
+        return [code.replace(".", "-")]
+    if mkey == "jp":
+        return [code + ".T"]
+    if mkey == "cn":
+        return [code + {"SSE": ".SS", "SZSE": ".SZ", "BSE": ".BJ"}.get(ex, ".SS")]
+    if mkey == "hk":
+        return [(code.lstrip("0") or "0").zfill(4) + ".HK"]
+    if mkey == "kr":
+        return [code + ".KS", code + ".KQ"]
+    if mkey == "tw":
+        return [code + (".TWO" if ex == "TPEX" else ".TW")]
+    if mkey == "crypto":
+        return [(r.get("base_currency") or code[:-3]) + "-USD"]
+    return []
+
+def yahoo_hist(sym):
+    d, err = None, None
+    for i, host in enumerate(("query1", "query2", "query1")):
+        try:
+            d = http_json("https://%s.finance.yahoo.com/v8/finance/chart/%s?range=1y&interval=1d"
+                          % (host, urllib.parse.quote(sym)))
+            break
+        except urllib.error.HTTPError as e:
+            err = e
+            if e.code == 404:
+                raise
+            time.sleep(0.6 * (i + 1))
+    if d is None:
+        raise err
+    res = d["chart"]["result"][0]
+    ts = res.get("timestamp") or []
+    cl = res["indicators"]["quote"][0]["close"]
+    pts = [(t, c) for t, c in zip(ts, cl) if c is not None]
+    meta = res.get("meta", {})
+    price, mt = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
+    if price and mt and pts:
+        if mt > pts[-1][0] + 20 * 3600:        # 最新成交还没出日线 → 补一根
+            pts.append((int(mt), float(price)))
+        elif mt >= pts[-1][0]:                 # 当天的日线 → 用最新价
+            pts[-1] = (pts[-1][0], float(price))
+    return pts
+
+def binance_hist(base):
+    d = http_json("https://api.binance.com/api/v3/klines?symbol=%sUSDT&interval=1d&limit=400" % base)
+    return [(int(k[0] / 1000), float(k[4])) for k in d]
+
+def history(mkey, r):
+    key = "h:" + r["tv"]
+    v = cache_get(key, 600)
+    if v is not None:
+        return v
+    tries = []
+    if mkey == "crypto":
+        base = r.get("base_currency") or r["name"][:-3]
+        tries.append(("Binance", lambda: binance_hist(base)))
+    for s in yahoo_symbol(mkey, r):
+        tries.append(("Yahoo", (lambda s=s: yahoo_hist(s))))
+    result = ([], None)
+    for src, fn in tries:
+        try:
+            pts = fn()
+        except Exception:
+            continue
+        if len(pts) < 5:
+            continue
+        close = r.get("close")
+        if close and abs(pts[-1][1] / close - 1) > 0.3:   # 价格对不上 → 可能不是同一个标的
+            continue
+        result = (pts, src)
+        break
+    cache_put(key, result)
+    return result
+
+def ret_since(pts, days):
+    if not pts:
+        return None, None
+    target = pts[-1][0] - days * 86400
+    if pts[0][0] > target + 3 * 86400:      # 上市/有数据还不到 N 天
+        return None, None
+    base = None
+    for t, c in pts:
+        if t <= target + 43200:
+            base = (t, c)
+        else:
+            break
+    if not base or base[1] <= 0:
+        return None, None
+    return (pts[-1][1] / base[1] - 1) * 100, base
+
+STABLES = {"USDT", "USDC", "USDS", "DAI", "FDUSD", "TUSD", "USDE", "PYUSD", "USD1", "USDD", "BUSD", "USDP", "GUSD", "FRAX", "RLUSD", "USDF", "USDG", "USD0", "EURC"}
+
+def is_stable(mkey, i):
+    if mkey != "crypto":
+        return False
+    if i["code"][:-3] in STABLES:
+        return True
+    p = i.get("price") or 0
+    vals = [v for v in i["periods"].values() if v is not None]
+    return 0.97 < p < 1.03 and vals and all(abs(v) < 2 for v in vals)
+
+# ---------- 简介：行业 + 主营一句话 + 业绩 + 新闻 ----------
+PROFILE_FILE = os.path.join(HERE, "profiles.json")
+_plock = threading.Lock()
+try:
+    with open(PROFILE_FILE, encoding="utf-8") as _f:
+        PROFILES = json.load(_f)
+except Exception:
+    PROFILES = {}
+
+def prof_get(key, ttl_days=30):
+    with _plock:
+        v = PROFILES.get(key)
+    if v and time.time() - v.get("t", 0) < ttl_days * 86400:
+        return v
+    return None
+
+def prof_put(key, val):
+    val["t"] = time.time()
+    with _plock:
+        PROFILES[key] = val
+        try:
+            tmp = PROFILE_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(PROFILES, f, ensure_ascii=False)
+            os.replace(tmp, PROFILE_FILE)
+        except Exception:
+            pass
+
+_TR_SEM = threading.Semaphore(3)
+HAS_ZH = re.compile("[\u4e00-\u9fff]")
+
+def translate(text):
+    if not text:
+        return text
+    u = ("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q="
+         + urllib.parse.quote(text))
+    for i in range(3):
+        try:
+            with _TR_SEM:
+                if i < 2:   # 谷歌会限流 Python 发出的请求，用系统自带 curl 发
+                    out = subprocess.run(["curl", "-s", "-m", "10", u], capture_output=True, timeout=15).stdout
+                    d = json.loads(out.decode("utf-8"))
+                else:
+                    d = http_json(u, timeout=10)
+            return "".join(seg[0] for seg in d[0] if seg and seg[0]).replace("\u200b", "")
+        except Exception:
+            time.sleep(1.5 * (i + 1))
+    return text
+    try:
+        u = ("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q="
+             + urllib.parse.quote(text))
+        d = http_json(u, timeout=10)
+        return "".join(seg[0] for seg in d[0] if seg and seg[0]).replace("​", "")
+    except Exception:
+        return text
+
+_yh = {"op": None, "crumb": None, "t": 0}
+_yhlock = threading.Lock()
+
+def yahoo_session():
+    with _yhlock:
+        if _yh["op"] is None or time.time() - _yh["t"] > 3600:
+            cj = http.cookiejar.CookieJar()
+            op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+            op.addheaders = [("User-Agent", "Mozilla/5.0")]
+            try:
+                op.open("https://fc.yahoo.com", timeout=10)
+            except Exception:
+                pass
+            crumb = op.open("https://query1.finance.yahoo.com/v1/test/getcrumb", timeout=10).read().decode()
+            _yh.update(op=op, crumb=crumb, t=time.time())
+        return _yh["op"], _yh["crumb"]
+
+def yahoo_profile(sym):
+    op, crumb = yahoo_session()
+    u = ("https://query2.finance.yahoo.com/v10/finance/quoteSummary/%s?modules=assetProfile,price&crumb=%s"
+         % (urllib.parse.quote(sym), urllib.parse.quote(crumb)))
+    d = json.loads(op.open(u, timeout=12).read().decode())
+    res = d["quoteSummary"]["result"][0]
+    return (res.get("assetProfile") or {}).get("longBusinessSummary") or "", (res.get("price") or {}).get("longName") or ""
+
+ABBR = r"(?<!\bInc)(?<!\bCo)(?<!\bLtd)(?<!\bCorp)(?<!\bU\.S)(?<!\bN\.V)(?<!\bS\.A)(?<!\bL\.P)(?<!\bNo)(?<!\bSt)(?<!\bJr)"
+VERBS = r"(develops|engages|provides|operates|designs|manufactures|is|focuses|offers|researches|produces|sells|discovers|engineers|owns|invests|explores|acts|distributes|supplies|specializes|operates)\b"
+
+def en_first_sentence(text, names):
+    text = re.sub(r"\s+", " ", text or "").strip()
+    if not text:
+        return ""
+    m = re.search(ABBR + r"\.\s+(?=[A-Z])", text)
+    s = text[:m.start() + 1] if m else text
+    s = re.sub(r",? (together with|along with|through) its subsidiar(y|ies),?", "", s)
+    m2 = re.search(r"\b" + VERBS, s)          # 去掉公司名开头，只保留“做什么”
+    if m2 and m2.start() < 90:
+        s = s[m2.start():]
+    if len(s) > 260:
+        s = s[:260].rsplit(",", 1)[0]
+    return s.rstrip(". ")
+
+def zh_pick(text):
+    text = re.sub(r"\s+", "", text or "")
+    sents = [x for x in re.split(r"[。；;]", text) if x]
+    if not sents:
+        return ""
+    keys = ("主要从事", "主营", "专注于", "致力于", "从事", "主要产品", "是一家", "提供", "研发")
+    pick = next((x for x in sents if any(k in x for k in keys)), sents[0])
+    pick = re.sub(r"^.*?(公司|集团)(主要|是一家)?", lambda m: "" if len(m.group(0)) < 25 else m.group(0), pick, count=1)
+    pick = re.sub(r"^[（(][^）)]*[）)]", "", pick)
+    return pick
+
+def shorten(s, n=60):
+    s = re.sub(r"^(是|作为)", "", (s or "").strip()).strip("，。,. ")
+    if len(s) <= n:
+        return s
+    cut = s[:n]
+    k = max(cut.rfind("，"), cut.rfind("、"), cut.rfind(","))
+    return (cut[:k] if k > n * 0.5 else cut) + "…"
+
+def em_json(u):
+    return http_json(u, timeout=10)
+
+def em_profile(mkey, r):
+    code = r["name"]
+    if mkey == "cn":
+        pre = {"SSE": "SH", "SZSE": "SZ", "BSE": "BJ"}.get(r.get("exchange"), "SH")
+        try:   # 主营构成：按产品拆分的收入占比，最能说明公司靠什么赚钱
+            g = em_json("https://emweb.securities.eastmoney.com/PC_HSF10/BusinessAnalysis/PageAjax?code=" + pre + code).get("zygcfx") or []
+            g = [x for x in g if str(x.get("MAINOP_TYPE")) == "2"] or [x for x in g if str(x.get("MAINOP_TYPE")) == "1"]
+            if g:
+                last = max(x.get("REPORT_DATE") or "" for x in g)
+                g = [x for x in g if x.get("REPORT_DATE") == last and x.get("ITEM_NAME") not in ("其他", "其他业务", "合计")]
+                g.sort(key=lambda x: x.get("MBI_RATIO") or 0, reverse=True)
+                parts = ["%s %d%%" % (x["ITEM_NAME"], round((x.get("MBI_RATIO") or 0) * 100)) for x in g if (x.get("MBI_RATIO") or 0) >= 0.03 and not x["ITEM_NAME"].startswith("其他")][:3]
+                if parts:
+                    return {"biz": "收入来自 " + "、".join(parts), "zhname": None}
+        except Exception:
+            pass
+        j = em_json("https://emweb.securities.eastmoney.com/PC_HSF10/CompanySurvey/PageAjax?code=" + pre + code)["jbzl"][0]
+        return {"biz": zh_pick(j.get("ORG_PROFILE")) or zh_pick(j.get("BUSINESS_SCOPE")), "zhname": None}
+    base = "https://datacenter.eastmoney.com/securities/api/data/v1/get?columns=ALL&pageNumber=1&pageSize=1&client=PC&"
+    if mkey == "hk":
+        u = base + "reportName=RPT_HKF10_INFO_ORGPROFILE&source=F10&filter=" + urllib.parse.quote('(SECUCODE="%s.HK")' % code.zfill(5))
+    elif mkey == "us":
+        u = base + "reportName=RPT_USF10_INFO_ORGPROFILE&source=SECURITIES&filter=" + urllib.parse.quote('(SECURITY_CODE="%s")' % code)
+    else:
+        return None
+    d = (em_json(u).get("result") or {}).get("data") or []
+    if not d:
+        return None
+    j = d[0]
+    return {"biz": zh_pick(j.get("ORG_PROFILE")), "zhname": j.get("SECURITY_NAME_ABBR") if mkey == "hk" else None}
+
+CRYPTO_CAT = {"layer-1": "公链", "layer-2": "二层网络", "smart-contract-platforms": "智能合约平台", "defi": "DeFi",
+    "derivatives": "衍生品", "real-world-assets": "RWA 现实资产", "cryptocurrencies": "加密货币", "exchange-based-tokens": "交易所平台币",
+    "privacy": "隐私币", "data-management-ai": "AI / 数据", "interoperability": "跨链互操作", "web3": "Web3",
+    "centralized-exchange": "中心化交易所", "payments": "支付", "decentralized-exchange": "去中心化交易所", "perpetuals": "永续合约",
+    "scaling": "扩容", "depin": "DePIN", "dao": "DAO", "enterprise-solutions": "企业服务", "memecoins": "Meme 币",
+    "lending-borrowing": "借贷", "distributed-computing-storage": "分布式算力/存储", "developments-tools": "开发工具", "oracles": "预言机",
+    "collectibles-nfts": "NFT", "metaverse": "元宇宙", "gaming": "链游", "animal-memes": "动物 Meme", "internet-of-things": "物联网",
+    "identity": "身份", "asset-management": "资产管理", "prediction-markets": "预测市场", "insurance": "保险", "energy": "能源",
+    "analytics": "数据分析", "cybersecurity": "网络安全", "e-commerce": "电商", "sports": "体育", "real-estate": "房地产",
+    "social-media-content": "社交/内容", "logistics": "物流", "iso-20022": "ISO 20022"}
+
+_CG_SEM = threading.Semaphore(2)
+
+def coingecko_desc(base, name):
+    with _CG_SEM:
+        return _coingecko_desc(base, name)
+
+def _coingecko_desc(base, name):
+    def cg(u):
+        for i in range(3):
+            try:
+                return http_json(u, timeout=10)
+            except urllib.error.HTTPError as e:
+                if e.code != 429 or i == 2:
+                    raise
+                time.sleep(4 * (i + 1))
+    d = cg("https://api.coingecko.com/api/v3/search?query=" + urllib.parse.quote(base))
+    coins = [c for c in d.get("coins", []) if (c.get("symbol") or "").upper() == base.upper()]
+    if not coins:
+        return ""
+    coins.sort(key=lambda c: c.get("market_cap_rank") or 99999)
+    c = cg("https://api.coingecko.com/api/v3/coins/%s?localization=false&tickers=false&market_data=false"
+           "&community_data=false&developer_data=false" % coins[0]["id"])
+    en = re.sub(r"<[^>]+>", "", (c.get("description") or {}).get("en") or "")
+    return shorten(translate(en_first_sentence(en, [name])), 70)
+
+def business(mkey, r):
+    key = "biz:" + r["tv"]
+    v = prof_get(key)
+    if v:
+        return v
+    out = {"biz": "", "zhname": None}
+    try:
+        if mkey == "crypto":
+            out["biz"] = coingecko_desc(r.get("base_currency") or r["name"][:-3], r.get("description") or "")
+        elif mkey == "cn":
+            out = em_profile(mkey, r) or out
+            out["biz"] = shorten(out["biz"])
+        else:
+            if mkey == "hk":
+                try:
+                    e = em_profile(mkey, r)
+                    if e:
+                        out["zhname"] = e["zhname"]; out["em"] = e["biz"]
+                except Exception:
+                    pass
+            text = ""
+            for sym in yahoo_symbol(mkey, r):
+                try:
+                    text, _ = yahoo_profile(sym)
+                    if text:
+                        break
+                except Exception:
+                    continue
+            if text:
+                out["biz"] = shorten(translate(en_first_sentence(text, [r.get("description") or ""])))
+            elif out.get("em"):
+                out["biz"] = shorten(out["em"])
+            elif mkey == "us":
+                e = em_profile(mkey, r)
+                out["biz"] = shorten(e["biz"]) if e else ""
+            out.pop("em", None)
+    except Exception:
+        pass
+    if out.get("biz") and HAS_ZH.search(out["biz"]):   # 翻译失败的不缓存，下次重试
+        prof_put(key, out)
+    return out
+
+def latest_news(mkey, r):
+    key = "news:" + r["tv"]
+    v = cache_get(key, 3 * 3600)
+    if v is not None:
+        return v
+    res = {}
+    try:
+        sym = yahoo_symbol(mkey, r)[0]
+        d = http_json("https://query1.finance.yahoo.com/v1/finance/search?newsCount=6&quotesCount=0&q="
+                      + urllib.parse.quote(sym), timeout=10)
+        news = [n for n in d.get("news", []) if time.time() - n.get("providerPublishTime", 0) < 30 * 86400]
+        news.sort(key=lambda n: n.get("providerPublishTime", 0), reverse=True)
+        if news:
+            n = news[0]
+            res = {"title": translate(n["title"]), "url": n.get("link"), "pub": n.get("publisher"),
+                   "date": datetime.fromtimestamp(n["providerPublishTime"]).strftime("%m-%d")}
+    except Exception:
+        pass
+    if not res or HAS_ZH.search(res["title"]):
+        cache_put(key, res)
+    return res
+
+def enrich(mkey, item):
+    r = item["_r"]
+    b = business(mkey, r)
+    item["biz"] = b.get("biz") or ""
+    if b.get("zhname"):
+        item["name"] = b["zhname"]
+    if mkey == "crypto":
+        cats = [CRYPTO_CAT[c] for c in (r.get("crypto_common_categories") or []) if c in CRYPTO_CAT]
+        item["tags"] = cats[:3]
+        item["vol_usd"] = r.get("24h_vol_cmc")
+    else:
+        ind = r.get("industry.tr") or r.get("sector.tr")
+        item["tags"] = [ind] if ind else []
+        item["fin"] = {"period": r.get("fiscal_period_current"), "rev": r.get("total_revenue_yoy_growth_fq"),
+                       "ni": r.get("net_income_yoy_growth_fq"), "ni_val": r.get("net_income_fq"),
+                       "rev_ttm": r.get("total_revenue_yoy_growth_ttm"), "ni_ttm": r.get("net_income_yoy_growth_ttm")}
+    item["news"] = latest_news(mkey, r)
+
+# ---------- 排名变化：用日线回算 1天/7天/30天前的排名 ----------
+BASELINES = (("1d", 1), ("7d", 7), ("30d", 30))   # 1d 指上一个交易日
+
+def rank_changes(items, days):
+    """items 已按当前涨幅排好序。给前十每只加 prev={1d:名次,...}；返回各基准下跌出前十的名单。"""
+    now_rank = {it["symbol"]: n + 1 for n, it in enumerate(items)}
+    dropped = {}
+    for key, k in BASELINES:
+        vals = []
+        for it in items:
+            pts = it.get("_pts")
+            if not pts:
+                continue
+            if k == 1:                          # 1天前 = 上一个交易日收盘
+                sub = pts[:-1]
+            else:
+                asof = pts[-1][0] - k * 86400 + 43200
+                sub = [p for p in pts if p[0] <= asof]
+            v, _ = ret_since(sub, days)
+            if v is not None:
+                vals.append((v, it))
+        vals.sort(key=lambda x: x[0], reverse=True)
+        prev = {it["symbol"]: n + 1 for n, (v, it) in enumerate(vals)}
+        for it in items[:10]:
+            it.setdefault("prev", {})[key] = prev.get(it["symbol"])
+        top_now = {it["symbol"] for it in items[:10]}
+        dropped[key] = [{"name": it["name"], "code": it["code"], "symbol": it["symbol"],
+                         "prev": prev[it["symbol"]], "now": now_rank.get(it["symbol"])}
+                        for v, it in vals[:10] if it["symbol"] not in top_now]
+    return dropped
+
+# ---------- 主逻辑 ----------
+def top_list(mkey, days, min_cap_usd, fresh=False):
+    ck = "top:%s:%s:%s" % (mkey, days, min_cap_usd)
+    if not fresh:
+        v = cache_get(ck, 300)
+        if v:
+            return v
+    if days == 120:
+        a, total = tv_scan(mkey, "Perf.3M", min_cap_usd, 45)
+        b, _ = tv_scan(mkey, "Perf.6M", min_cap_usd, 45)
+        seen, cands = set(), []
+        for r in a + b:
+            if r["tv"] not in seen:
+                seen.add(r["tv"]); cands.append(r)
+    else:
+        cands, total = tv_scan(mkey, PERF_COL[days], min_cap_usd, 35)
+
+    def work(r):
+        pts, src = history(mkey, r)
+        item = {"symbol": r["tv"], "code": r["name"], "name": r.get("description") or r["name"],
+                "price": r.get("close"), "ccy": r.get("currency") or MARKETS[mkey]["ccy"],
+                "src": src, "periods": {}, "_r": r, "_pts": pts}
+        cap = r.get("market_cap_basic") or r.get("market_cap_calc")
+        if cap:
+            item["cap_usd"] = cap / fx_rate(MARKETS[mkey]["ccy"]) if mkey != "crypto" else cap
+        for p in (30, 90, 120, 180):
+            v, _ = ret_since(pts, p)
+            if v is None and p in PERF_COL and not pts and mkey != "crypto":
+                v = r.get(PERF_COL[p])       # 拿不到日线时退回 TradingView 的数值
+                if v is not None:
+                    item["approx"] = True
+            item["periods"][str(p)] = v
+        val, base = ret_since(pts, days)
+        if val is not None:
+            item["ret"] = val
+            item["base_date"] = datetime.fromtimestamp(base[0], timezone.utc).strftime("%Y-%m-%d")
+            item["base_price"] = base[1]
+            item["price"] = pts[-1][1]
+            seg = [c for t, c in pts if t >= base[0]]
+            step = max(1, len(seg) // 60)
+            item["spark"] = seg[::step] + ([seg[-1]] if (len(seg) - 1) % step else [])
+        elif not pts and mkey != "crypto" and days in PERF_COL and r.get(PERF_COL[days]) is not None:
+            item["ret"] = r[PERF_COL[days]]
+            item["approx"] = True
+        return item
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        items = list(ex.map(work, cands))
+    items = [i for i in items if i.get("ret") is not None and not is_stable(mkey, i)]
+    items.sort(key=lambda i: i["ret"], reverse=True)
+    dropped = rank_changes(items, days)
+    for i in items:
+        i.pop("_pts", None)
+    items = items[:10]
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        list(ex.map(lambda i: enrich(mkey, i), items))
+    for i in items:
+        i.pop("_r", None)
+    out = {"market": mkey, "market_name": MARKETS[mkey]["name"], "days": days,
+           "updated": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"),
+           "universe": total, "checked": len(cands), "items": items[:10],
+           "dropped": dropped}
+    cache_put(ck, out)
+    return out
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype):
+        b = body if isinstance(body, bytes) else body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path in ("/", "/index.html"):
+            with open(os.path.join(HERE, "index.html"), "rb") as f:
+                return self.send(200, f.read(), "text/html; charset=utf-8")
+        if u.path == "/api/top":
+            q = urllib.parse.parse_qs(u.query)
+            m = q.get("m", ["us"])[0]
+            try:
+                d = int(q.get("d", ["90"])[0]); cap = float(q.get("cap", ["1e8"])[0])
+                if m not in MARKETS or d not in (30, 90, 120, 180):
+                    raise ValueError("参数不对")
+                res = top_list(m, d, cap, q.get("fresh", ["0"])[0] == "1")
+                return self.send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8")
+            except Exception as e:
+                return self.send(502, json.dumps({"error": str(e)}, ensure_ascii=False), "application/json; charset=utf-8")
+        self.send(404, "not found", "text/plain")
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "test":
+        r = top_list(sys.argv[2], int(sys.argv[3]), 1e8)
+        for i in r["items"]:
+            print("%-14s %-24s %7.1f%% %s | %s | %s | %s" % (i["symbol"], i["name"][:24], i["ret"], i.get("tags"), i.get("biz"), i.get("fin"), (i.get("news") or {}).get("title")))
+        print("universe", r["universe"], "checked", r["checked"]); sys.exit()
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    except OSError:
+        print("服务已经在运行，直接打开网页。")
+        webbrowser.open("http://127.0.0.1:%d/" % PORT); sys.exit()
+    print("全球涨幅榜已启动：http://127.0.0.1:%d/   （关闭这个窗口即停止）" % PORT)
+    threading.Timer(0.8, lambda: webbrowser.open("http://127.0.0.1:%d/" % PORT)).start()
+    srv.serve_forever()
