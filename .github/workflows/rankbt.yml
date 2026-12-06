@@ -1,0 +1,68 @@
+name: 市值排名突破研究
+on:
+  schedule:
+    - cron: "30 21 * * 6"     # 每周日北京时间 05:30
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: rankbt
+  cancel-in-progress: false
+jobs:
+  market:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        mk: [us, cn, hk]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q numpy
+      - name: 回测 ${{ matrix.mk }}
+        run: python -W ignore rankbt.py rb_${{ matrix.mk }}.json ${{ matrix.mk }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rb_${{ matrix.mk }}
+          path: rb_${{ matrix.mk }}.json
+  combine:
+    needs: market
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: history
+          path: history
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+          merge-multiple: true
+      - name: 合并
+        run: |
+          mkdir -p history/bt
+          python - <<'PY'
+          import json, glob, os
+          old = {}
+          p = "history/bt/rankbt.json"
+          if os.path.exists(p):
+              old = json.load(open(p)).get("markets", {})
+          gen = None
+          for f in glob.glob("parts/rb_*.json"):
+              d = json.load(open(f)); old[d["market"]] = d; gen = d["generated"]
+          assert gen, "没有任何市场成功"
+          json.dump({"generated": gen, "markets": old}, open(p, "w"), ensure_ascii=False, separators=(",", ":"))
+          print({k: v["used"] for k, v in old.items()})
+          PY
+      - name: 保存到 history 分支
+        run: |
+          cd history
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -q -m "rankbt $(TZ=Asia/Shanghai date +%F)"
+          for i in 1 2 3; do git push -q && break; git pull -q --rebase; done

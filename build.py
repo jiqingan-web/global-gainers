@@ -70,6 +70,10 @@ bt = os.path.join(ROOT, "history", "bt", "backtest.json")     # 每周回测结�
 if os.path.exists(bt):
     import shutil
     shutil.copy(bt, os.path.join(OUT, "backtest.json"))
+rb = os.path.join(ROOT, "history", "bt", "rankbt.json")    # 市值排名突破研究结果
+if os.path.exists(rb):
+    import shutil
+    shutil.copy(rb, os.path.join(OUT, "rankbt.json"))
 
 with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
     json.dump({"updated": time.strftime("%Y-%m-%d %H:%M", time.gmtime(time.time() + 8 * 3600)),
