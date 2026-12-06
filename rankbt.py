@@ -25,7 +25,7 @@ COST = {"us": 0.001, "cn": 0.003, "hk": 0.003, "jp": 0.001, "kr": 0.003, "tw": 0
 INDEX = {"us": "^GSPC", "cn": "000300.SS", "hk": "^HSI", "jp": "^N225", "kr": "^KS11", "tw": "^TWII"}
 LIMIT_UP = {"cn": 0.095, "tw": 0.095}
 NS = (50, 100, 300, 500)
-RISES = (20, 40)
+RISES = (10, 20, 40)
 HS = (20, 60, 120)
 LOOK = 120
 HOLD = 60
@@ -67,10 +67,13 @@ def chart(sym):
         res = d["chart"]["result"][0]
     except Exception:
         return None
-    ts = res.get("timestamp") or []
-    q = res["indicators"]["quote"][0]
-    adj = (res["indicators"].get("adjclose") or [{}])[0].get("adjclose") or q["close"]
-    out = [(t // 86400, c, a, v or 0) for t, c, a, v in zip(ts, q["close"], adj, q["volume"]) if c and a]
+    try:
+        ts = res.get("timestamp") or []
+        q = res["indicators"]["quote"][0]
+        adj = (res["indicators"].get("adjclose") or [{}])[0].get("adjclose") or q["close"]
+        out = [(t // 86400, c, a, v or 0) for t, c, a, v in zip(ts, q["close"], adj, q["volume"]) if c and a]
+    except Exception:
+        return None
     splits = [(s["date"] // 86400, s["numerator"] / s["denominator"])
               for s in ((res.get("events") or {}).get("splits") or {}).values() if s.get("denominator")]
     return out, splits
@@ -347,18 +350,28 @@ def run(mk):
             "bench_ann": None, "versions": out_ver}
 
 def simulate(ks, js, D, nobuy, cost, ref):
-    """信号次日收盘买入、持有 HOLD 天、等权；空仓日持有全池等权（超额为 0）"""
-    T = D.shape[0]
-    bench = np.nanmean(D, 1); bench = np.nan_to_num(bench)
-    sm = np.zeros(T); cn = np.zeros(T); entry = np.zeros(T)
+    """信号次日收盘买入、每笔等额资金、买入后不再平衡、持有 HOLD 天；空仓日按基准计（超额 0）。
+    基准 = 全池等权、每 HOLD 天再平衡一次（与事件研究的买入持有口径一致，避免每日再平衡的价差反弹假收益）"""
+    T, N = D.shape
+    Dz = np.nan_to_num(D)
+    before = np.zeros(T); after = np.zeros(T); cn = np.zeros(T)
     for k, j in zip(ks, js):
         if nobuy[k, j] or k + 2 >= T:
             continue
         a, b = k + 2, min(T, k + 2 + HOLD)
-        sm[a:b] += np.nan_to_num(D[a:b, j]); cn[a:b] += 1
-        entry[a] += 1
+        gv = np.cumprod(1 + Dz[a:b, j])
+        prev = np.concatenate([[1.0], gv[:-1]])
+        before[a:b] += prev; after[a:b] += gv; cn[a:b] += 1
+        after[a] -= cost                      # 往返成本在买入时一次扣
+    bench = np.zeros(T)
+    for a in range(1, T, HOLD):
+        b = min(T, a + HOLD)
+        alive = ~np.isnan(D[a:b]).all(0)
+        gv = np.cumprod(1 + Dz[a:b][:, alive], 0)
+        prev = np.vstack([np.ones((1, gv.shape[1])), gv[:-1]])
+        bench[a:b] = gv.sum(1) / prev.sum(1) - 1
     with np.errstate(invalid="ignore", divide="ignore"):
-        port = np.where(cn > 0, (sm - entry * cost) / np.maximum(cn, 1), bench)
+        port = np.where(cn > 0, after / np.maximum(before, 1e-9) - 1, bench)
     s0 = LOOK + 2
     port, bench_, cn_ = port[s0:], bench[s0:], cn[s0:]
     if len(port) < 100:
