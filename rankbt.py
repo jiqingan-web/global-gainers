@@ -32,7 +32,7 @@ HOLD = 60
 
 def universe(mk):
     m = g.MARKETS[mk]
-    cols = ["name", "description", "close", "market_cap_basic", "sector"]
+    cols = ["name", "description", "close", "market_cap_basic", "sector", "exchange"]
     flt = [{"left": "type", "operation": "equal", "right": "stock"},
            {"left": "typespecs", "operation": "has", "right": ["common"]},
            {"left": "is_primary", "operation": "equal", "right": True},
