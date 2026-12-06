@@ -31,7 +31,7 @@ jobs:
         run: |
           base="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data"
           mkdir -p site/data
-          for m in us crypto jp cn hk kr tw; do for d in 30 90 120 180; do for c in 1e8 1e9; do
+          for m in us crypto jp cn hk kr tw; do for d in 30 90 120 180; do for c in 1e8 1e9 5e9 1e10; do
             curl -sf -m 10 "$base/${m}_${d}_${c}.json" -o "site/data/${m}_${d}_${c}.json" || rm -f "site/data/${m}_${d}_${c}.json"
           done; done; done
       - name: 取出每日快照历史（history 分支）

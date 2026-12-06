@@ -24,7 +24,7 @@ for f in sorted(glob.glob(os.path.join(SNAP, "*.json")))[-45:]:
             pass
 print("载入历史快照 %d 天" % len(g.HISTORY))
 
-CAPS = {"1e8": 1e8, "1e9": 1e9}
+CAPS = {"1e8": 1e8, "1e9": 1e9, "5e9": 5e9, "1e10": 1e10}
 markets = sys.argv[1:] or list(g.MARKETS)
 ok, fail = 0, []
 snap = {}

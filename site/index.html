@@ -103,7 +103,7 @@ details.help td:first-child{white-space:nowrap}
     <div class="seg" id="days"><button data-v="30">1个月</button><button data-v="90" class="on">90天</button><button data-v="120">120天</button><button data-v="180">180天</button></div>
     <div class="seg" id="mkt"><button data-v="all" class="on">全部市场</button><button data-v="us">美股</button><button data-v="crypto">加密货币</button><button data-v="jp">日本</button><button data-v="cn">A股</button><button data-v="hk">港股</button><button data-v="kr">韩国</button><button data-v="tw">台湾</button></div>
     <select id="cap" title="过滤掉市值太小的股票（加密货币另有门槛：市值≥3亿美元且24h成交≥1000万美元）">
-      <option value="1e8" selected>市值 ≥ 1亿美元</option><option value="1e9">市值 ≥ 10亿美元</option>
+      <option value="1e8">市值 ≥ 1亿美元（含小盘）</option><option value="1e9" selected>市值 ≥ 10亿美元</option><option value="5e9">市值 ≥ 50亿美元</option><option value="1e10">市值 ≥ 100亿美元</option>
     </select>
     <button id="go">⚡ 一键获取最新前十</button>
   </div>
@@ -150,8 +150,8 @@ function btPanel(m,days){if(!BT||!BT.markets[m])return"";const M=BT.markets[m],r
  <div>样本池 ${M.pool} 只（按市值分层抽样）· ${esc(M.span)} 每周模拟一次 · 次日收盘买入 · 已扣成本 ${(BT.cost[m]*100).toFixed(1)}% · 超额 = 相对全池等权平均 · 「显著」= 95% 置信区间不含 0 · 有幸存者偏差（池里只有今天还在的股票）· ${esc(BT.generated)} 更新</div></details>`}
 const $=s=>document.querySelector(s);
 let st={days:90,mkt:"all"};const RES={};
-try{const s=JSON.parse(localStorage.getItem("zfb")||"{}");if(s.days)st.days=s.days;if(s.mkt)st.mkt=s.mkt;if(s.cap==="1e8"||s.cap==="1e9")$("#cap").value=s.cap}catch(e){}
-function save(){try{localStorage.setItem("zfb",JSON.stringify({days:st.days,mkt:st.mkt,cap:$("#cap").value}))}catch(e){}}
+try{const s=JSON.parse(localStorage.getItem("zfb2")||"{}");if(s.days)st.days=s.days;if(s.mkt)st.mkt=s.mkt;if(["1e8","1e9","5e9","1e10"].includes(s.cap))$("#cap").value=s.cap}catch(e){}
+function save(){try{localStorage.setItem("zfb2",JSON.stringify({days:st.days,mkt:st.mkt,cap:$("#cap").value}))}catch(e){}}
 function seg(id,key){const el=$(id);el.querySelectorAll("button").forEach(b=>{b.classList.toggle("on",b.dataset.v==String(st[key]));b.onclick=()=>{st[key]=key=="days"?+b.dataset.v:b.dataset.v;el.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));save();run(false)}})}
 seg("#days","days");seg("#mkt","mkt");$("#cap").onchange=()=>{save();run(false)};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
