@@ -249,22 +249,50 @@ def prof_put(key, val):
 _TR_SEM = threading.Semaphore(3)
 HAS_ZH = re.compile("[\u4e00-\u9fff]")
 
+TR_STATS = {"cache": 0, "gtx": 0, "clients5": 0, "mymemory": 0, "fail": 0}
+
+def _curl_json(u):
+    out = subprocess.run(["curl", "-s", "-f", "-m", "10", u], capture_output=True, timeout=15).stdout
+    return json.loads(out.decode("utf-8"))
+
+def _tr_gtx(text):
+    d = _curl_json("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q="
+                   + urllib.parse.quote(text))
+    return "".join(seg[0] for seg in d[0] if seg and seg[0])
+
+def _tr_clients5(text):
+    d = _curl_json("https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=zh-CN&q="
+                   + urllib.parse.quote(text))
+    return d[0][0] if isinstance(d[0], list) else d[0]
+
+def _tr_mymemory(text):
+    d = http_json("https://api.mymemory.translated.net/get?langpair=en|zh-CN&q=" + urllib.parse.quote(text[:480]))
+    if d.get("quotaFinished"):
+        raise RuntimeError("quota")
+    return d["responseData"]["translatedText"]
+
 def translate(text):
-    if not text:
+    """多个翻译通道依次尝试，成功的结果永久缓存。"""
+    if not text or HAS_ZH.search(text):
         return text
-    u = ("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q="
-         + urllib.parse.quote(text))
-    for i in range(3):
-        try:
-            with _TR_SEM:
-                if i < 2:   # 谷歌会限流 Python 发出的请求，用系统自带 curl 发
-                    out = subprocess.run(["curl", "-s", "-m", "10", u], capture_output=True, timeout=15).stdout
-                    d = json.loads(out.decode("utf-8"))
-                else:
-                    d = http_json(u, timeout=10)
-            return "".join(seg[0] for seg in d[0] if seg and seg[0]).replace("\u200b", "")
-        except Exception:
-            time.sleep(1.5 * (i + 1))
+    key = "tr:" + text
+    v = prof_get(key, 365)
+    if v:
+        TR_STATS["cache"] += 1
+        return v["zh"]
+    for name, fn in (("gtx", _tr_gtx), ("clients5", _tr_clients5), ("mymemory", _tr_mymemory)):
+        for i in range(2):
+            try:
+                with _TR_SEM:
+                    zh = fn(text).replace("\u200b", "").strip()
+                if HAS_ZH.search(zh):
+                    TR_STATS[name] += 1
+                    prof_put(key, {"zh": zh})
+                    return zh
+                break
+            except Exception:
+                time.sleep(1 + i)
+    TR_STATS["fail"] += 1
     return text
     try:
         u = ("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q="

@@ -31,5 +31,6 @@ for m in markets:
 with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
     json.dump({"updated": time.strftime("%Y-%m-%d %H:%M", time.gmtime(time.time() + 8 * 3600)),
                "ok": ok, "fail": fail}, f, ensure_ascii=False)
+print("翻译统计", g.TR_STATS)
 print("done ok=%d fail=%d in %.0fs" % (ok, len(fail), time.time() - t0))
 sys.exit(1 if ok == 0 else 0)
