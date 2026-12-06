@@ -517,36 +517,210 @@ def enrich(mkey, item):
                        "rev_ttm": r.get("total_revenue_yoy_growth_ttm"), "ni_ttm": r.get("net_income_yoy_growth_ttm")}
     item["news"] = latest_news(mkey, r)
 
-# ---------- 排名变化：用日线回算 1天/7天/30天前的排名 ----------
-BASELINES = (("1d", 1), ("7d", 7), ("30d", 30))   # 1d 指上一个交易日
+# ---------- 全市场相对强度（RS）、市场宽度、行业热度 ----------
+MS_COLS = ["name", "description", "close", "Perf.1M", "Perf.3M", "Perf.6M", "Perf.Y",
+           "Perf.1M[1]", "Perf.3M[1]", "Perf.6M[1]", "Perf.Y[1]", "price_52_week_high", "SMA20",
+           "average_volume_30d_calc"]
+RS_W = (("Perf.1M", 0.2), ("Perf.3M", 0.4), ("Perf.6M", 0.2), ("Perf.Y", 0.2))
 
-def rank_changes(items, days):
-    """items 已按当前涨幅排好序。给前十每只加 prev={1d:名次,...}；返回各基准下跌出前十的名单。"""
-    now_rank = {it["symbol"]: n + 1 for n, it in enumerate(items)}
-    dropped = {}
-    for key, k in BASELINES:
-        vals = []
-        for it in items:
-            pts = it.get("_pts")
-            if not pts:
-                continue
-            if k == 1:                          # 1天前 = 上一个交易日收盘
-                sub = pts[:-1]
-            else:
-                asof = pts[-1][0] - k * 86400 + 43200
-                sub = [p for p in pts if p[0] <= asof]
-            v, _ = ret_since(sub, days)
-            if v is not None:
-                vals.append((v, it))
-        vals.sort(key=lambda x: x[0], reverse=True)
-        prev = {it["symbol"]: n + 1 for n, (v, it) in enumerate(vals)}
-        for it in items[:10]:
-            it.setdefault("prev", {})[key] = prev.get(it["symbol"])
-        top_now = {it["symbol"] for it in items[:10]}
-        dropped[key] = [{"name": it["name"], "code": it["code"], "symbol": it["symbol"],
-                         "prev": prev[it["symbol"]], "now": now_rank.get(it["symbol"])}
-                        for v, it in vals[:10] if it["symbol"] not in top_now]
-    return dropped
+def _pct_map(vals):
+    """{代码: 数值} → {代码: 全市场百分位 0~100}"""
+    arr = sorted((v, s) for s, v in vals.items() if v is not None)
+    n = len(arr)
+    if n < 2:
+        return {s: 50.0 for _, s in arr}
+    return {s: 100.0 * i / (n - 1) for i, (_, s) in enumerate(arr)}
+
+def _rs_raw(pc, s, suffix=""):
+    tot = w = 0.0
+    for f, wt in RS_W:
+        v = pc[f + suffix].get(s)
+        if v is not None:
+            tot += v * wt; w += wt
+    return tot / w if w >= 0.6 else None
+
+def market_scan(mkey):
+    """整个市场（股票：市值≥1亿美元的普通股；加密：同榜单门槛）一次拉全，算 RS 百分位等。"""
+    v = cache_get("ms:" + mkey, 1800)
+    if v:
+        return v
+    m = MARKETS[mkey]
+    if mkey == "crypto":
+        cols = MS_COLS + ["24h_vol_cmc", "crypto_common_categories"]
+        flt = [{"left": "market_cap_calc", "operation": "egreater", "right": CRYPTO_MIN_CAP},
+               {"left": "24h_vol_cmc", "operation": "egreater", "right": CRYPTO_MIN_VOL}]
+        sort = "market_cap_calc"
+    else:
+        cols = MS_COLS + ["industry.tr"]
+        flt = [{"left": "type", "operation": "equal", "right": "stock"},
+               {"left": "typespecs", "operation": "has", "right": ["common"]},
+               {"left": "is_primary", "operation": "equal", "right": True},
+               {"left": "exchange", "operation": "in_range", "right": m["ex"]},
+               {"left": "market_cap_basic", "operation": "egreater", "right": 1e8 * fx_rate(m["ccy"])}]
+        sort = "market_cap_basic"
+    d = http_json("https://scanner.tradingview.com/%s/scan" % m["tv"],
+                  {"columns": cols, "filter": flt, "range": [0, 9000],
+                   "sort": {"sortBy": sort, "sortOrder": "desc"}, "options": {"lang": "zh"}}, timeout=40)
+    rows = {}
+    for row in d.get("data", []):
+        r = dict(zip(cols, row["d"]))
+        desc = r.get("description") or ""
+        if "TEMP" in desc.upper().split():
+            continue
+        if mkey == "crypto" and (CRYPTO_EXCLUDE & set(r.get("crypto_common_categories") or [])
+                                 or re.search(r"tokeni[sz]ed|xstock|wrapped|staked|bridged|\bgold\b", desc, re.I)):
+            continue
+        rows[row["s"]] = r
+    pc = {}
+    for f, _ in RS_W:
+        for suf in ("", "[1]"):
+            pc[f + suf] = _pct_map({s: r.get(f + suf) for s, r in rows.items()})
+    rs_now = _pct_map({s: _rs_raw(pc, s) for s in rows})
+    rs_y = _pct_map({s: _rs_raw(pc, s, "[1]") for s in rows})
+    fx = 1.0 if mkey == "crypto" else fx_rate(m["ccy"])
+    syms = {}
+    for s, r in rows.items():
+        if mkey == "crypto":
+            liq = r.get("24h_vol_cmc")
+            groups = [CRYPTO_CAT[c] for c in (r.get("crypto_common_categories") or []) if c in CRYPTO_CAT
+                      and c not in ("cryptocurrencies", "made-in-america", "made-in-china", "world-liberty-financial-portfolio")]
+        else:
+            av, cl = r.get("average_volume_30d_calc"), r.get("close")
+            liq = av * cl / fx if av and cl else None
+            groups = [r["industry.tr"]] if r.get("industry.tr") else []
+        syms[s] = {"rs": None if s not in rs_now else max(1, min(99, int(round(rs_now[s])))),
+                   "rs_y": None if s not in rs_y else max(1, min(99, int(round(rs_y[s])))),
+                   "p30": pc["Perf.1M"].get(s), "p90": pc["Perf.3M"].get(s), "p180": pc["Perf.6M"].get(s),
+                   "hi": r.get("price_52_week_high"), "sma20": r.get("SMA20"), "close": r.get("close"),
+                   "liq": liq, "name": r.get("description") or r.get("name"), "code": r.get("name"), "g": groups}
+    n = len(rows) or 1
+    def share(cond):
+        return round(100.0 * sum(1 for r in rows.values() if cond(r)) / n, 1)
+    breadth = {"n": len(rows),
+               "up90": share(lambda r: (r.get("Perf.3M") or 0) > 0),
+               "up90_y": share(lambda r: (r.get("Perf.3M[1]") or 0) > 0),
+               "near_high": share(lambda r: r.get("price_52_week_high") and r.get("close")
+                                  and r["close"] >= 0.95 * r["price_52_week_high"]),
+               "above20": share(lambda r: r.get("SMA20") and r.get("close") and r["close"] > r["SMA20"])}
+    grp = {}
+    for s, x in syms.items():
+        for gname in x["g"]:
+            grp.setdefault(gname, []).append(x)
+    inds = []
+    for gname, xs in grp.items():
+        if len(xs) < 8:
+            continue
+        hot = sum(1 for x in xs if (x["rs"] or 0) >= 90)
+        hot_y = sum(1 for x in xs if (x["rs_y"] or 0) >= 90)
+        rss = sorted(x["rs"] for x in xs if x["rs"] is not None)
+        inds.append({"name": gname, "hot": hot, "hot_y": hot_y, "size": len(xs),
+                     "med": rss[len(rss) // 2] if rss else None})
+    inds = [i for i in inds if i["hot"] >= 3]
+    inds.sort(key=lambda i: (i["hot"] / i["size"], i["hot"]), reverse=True)   # 强势股占比（全市场平均约 10%）
+    res = {"syms": syms, "breadth": breadth, "ind": inds[:6]}
+    cache_put("ms:" + mkey, res)
+    return res
+
+# ---------- 每日快照历史（GitHub Actions 里由 build.py 载入/写出；本地没有就跳过） ----------
+HISTORY = {}          # {"2026-12-06": {"us": {"rs": {代码: RS}, "top": {"90_100000000": [代码...]}}}}
+
+def today_bj():
+    return datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+
+def _snap_before(days_back):
+    """返回日期 ≤ 今天-days_back 的最近一份快照（days_back=1 即昨天或更早最近一份）。"""
+    lim = (datetime.now(timezone(timedelta(hours=8))) - timedelta(days=days_back)).strftime("%Y-%m-%d")
+    ds = [d for d in HISTORY if d <= lim]
+    return (max(ds), HISTORY[max(ds)]) if ds else (None, None)
+
+def hist_info(mkey, key, sym):
+    out = {}
+    d1, s1 = _snap_before(1)
+    if not s1 or mkey not in s1:
+        return out
+    prev_top = s1[mkey].get("top", {}).get(key)
+    if prev_top is not None:
+        out["new"] = sym not in prev_top
+        out["prev_rank"] = prev_top.index(sym) + 1 if sym in prev_top else None
+    streak = 1
+    for d in sorted((x for x in HISTORY if x < today_bj()), reverse=True):
+        t = HISTORY[d].get(mkey, {}).get("top", {}).get(key)
+        if t is None or sym not in t:
+            break
+        streak += 1
+    out["streak"] = streak
+    for k in (7, 30):
+        dk, sk = _snap_before(k)
+        if sk and mkey in sk:
+            out["rs_%dd" % k] = sk[mkey].get("rs", {}).get(sym, 0)     # 0 = 当时 RS < 70
+    return out
+
+def dropped_from_hist(mkey, key, top_syms, ms, items_all):
+    d1, s1 = _snap_before(1)
+    if not s1 or mkey not in s1 or key not in s1[mkey].get("top", {}):
+        return None
+    cur = {it["symbol"]: (n + 1, it["ret"]) for n, it in enumerate(items_all)}
+    out = []
+    for n, sym in enumerate(s1[mkey]["top"][key]):
+        if sym in top_syms:
+            continue
+        x = ms["syms"].get(sym) or {}
+        out.append({"symbol": sym, "name": x.get("name") or sym.split(":")[-1], "prev": n + 1,
+                    "now": cur.get(sym, (None,))[0], "rs": x.get("rs")})
+    return {"date": d1, "items": out}
+
+RESEARCH_NOTE = {
+    "cn": "A股研究普遍发现：中长期动量弱、短期反转强（散户多、涨跌停、T+1），上榜更适合当观察名单而不是追涨信号。",
+    "jp": "日本市场历史上横截面动量几乎不存在（Asness 等 2013），涨幅榜对未来收益的提示作用有限。",
+    "crypto": "加密货币 1~4 周动量较明显（Liu-Tsyvinski 2021），但小币极端上涨后暴跌常见。",
+    "kr": "韩国小盘题材股常见'彩票股效应'：极端涨幅后的平均收益偏低（Bali 等 2011）。",
+    "tw": "台湾小盘题材股常见'彩票股效应'：极端涨幅后的平均收益偏低（Bali 等 2011）。",
+    "hk": "港股小盘股流动性差、易被炒作，极端涨幅后的平均收益偏低（Bali 等 2011）。",
+    "us": "美股 3~12 个月动量有长期正向证据（Jegadeesh-Titman 1993），但在熊市后急反弹时会'动量崩溃'。",
+}
+NOTE_30 = "30 天榜带'短期反转效应'：过去 1 个月涨最多的，下个月平均倾向回吐（Jegadeesh 1990）。"
+
+def add_signals(mkey, item, pts, ms, key):
+    s = ms["syms"].get(item["symbol"])
+    sig, tags = {}, []
+    if s:
+        sig = {"rs": s["rs"], "rs_y": s["rs_y"],
+               "p30": None if s["p30"] is None else round(s["p30"]),
+               "p90": None if s["p90"] is None else round(s["p90"]),
+               "p180": None if s["p180"] is None else round(s["p180"]), "liq": s["liq"]}
+        price = item.get("price") or s["close"]
+        hi = max(c for _, c in pts[-260:]) if pts else s["hi"]     # 优先用复权日线算，避免拆股失真
+        if hi and price:
+            sig["from_high"] = min(0.0, price / hi - 1)
+        if s["sma20"] and price:
+            sig["ma20"] = price / s["sma20"] - 1
+    closes = [c for _, c in (pts or [])][-6:]
+    if len(closes) >= 2:
+        sig["maxday"] = max(closes[i] / closes[i - 1] - 1 for i in range(1, len(closes)))
+    sig.update(hist_info(mkey, key, item["symbol"]))
+    p30, p90, p180 = sig.get("p30"), sig.get("p90"), sig.get("p180")
+    def tag(t, k, tip):
+        tags.append({"t": t, "k": k, "tip": tip})
+    if sig.get("new"):
+        tag("🆕 新上榜", "info", "昨天还不在这个榜的前十")
+    if (sig.get("streak") or 0) >= 3:
+        tag("👑 连续在榜 %d 天" % sig["streak"], "info", "按每日快照统计连续进入本榜前十的天数")
+    if sig.get("rs_7d") is not None and (sig.get("rs") or 0) >= 90 and sig["rs_7d"] < 80:
+        tag("🐎 新晋强势", "good", "7 天前全市场 RS %s，现在 %d：刚开始走强" % (sig["rs_7d"] or "<70", sig["rs"]))
+    if None not in (p30, p90, p180) and min(p30, p90, p180) >= 80:
+        tag("🎯 三周期共振", "good", "30/90/180 天涨幅都在全市场前 20%%（%d/%d/%d）：趋势持续性较好" % (p30, p90, p180))
+    if p30 is not None and p180 is not None and p30 >= 95 and p180 < 50:
+        tag("⚡ 仅短期暴涨", "warn", "1 个月涨幅全市场前 5%%，但 180 天只在第 %d 百分位：短期反转风险高" % p180)
+    fh = sig.get("from_high")
+    if fh is not None and fh >= -0.05:
+        tag("📍 贴近52周新高", "good", "距 52 周最高价不到 5%：研究显示贴近新高的强势股延续性更好（George-Hwang 2004）")
+    elif fh is not None and fh <= -0.25:
+        tag("📉 高点回落 %d%%" % round(-fh * 100), "warn", "已从 52 周高点回落超过 25%：强势可能已经过去")
+    if (sig.get("ma20") or 0) > 0.6 or (sig.get("maxday") or 0) > 0.5:
+        tag("🔥 过热", "warn", "股价高出 20 日均线 60% 以上，或近 5 天有单日涨超 50%：波动与回吐风险大")
+    if mkey != "crypto" and sig.get("liq") is not None and sig["liq"] < 1e6:
+        tag("💧 低流动性", "warn", "近 30 日日均成交额不足 100 万美元：容易被操纵，大资金难进出")
+    item["sig"], item["sigtags"] = sig, tags
 
 # ---------- 主逻辑 ----------
 def top_list(mkey, days, min_cap_usd, fresh=False):
@@ -598,7 +772,14 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
         items = list(ex.map(work, cands))
     items = [i for i in items if i.get("ret") is not None and not is_stable(mkey, i)]
     items.sort(key=lambda i: i["ret"], reverse=True)
-    dropped = rank_changes(items, days)
+    key = "%d_%d" % (days, int(min_cap_usd))
+    try:
+        ms = market_scan(mkey)
+    except Exception:
+        ms = {"syms": {}, "breadth": None, "ind": []}
+    for i in items[:10]:
+        add_signals(mkey, i, i.get("_pts"), ms, key)
+    dropped = dropped_from_hist(mkey, key, {i["symbol"] for i in items[:10]}, ms, items)
     for i in items:
         i.pop("_pts", None)
     items = items[:10]
@@ -609,7 +790,8 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
     out = {"market": mkey, "market_name": MARKETS[mkey]["name"], "days": days,
            "updated": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"),
            "universe": total, "checked": len(cands), "items": items[:10],
-           "dropped": dropped}
+           "dropped": dropped, "key": key, "breadth": ms.get("breadth"), "industries": ms.get("ind"),
+           "note": " ".join(x for x in (RESEARCH_NOTE.get(mkey), NOTE_30 if days == 30 else None) if x)}
     cache_put(ck, out)
     return out
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="美股、加密货币、日股、A股、港股、韩股、台股 30/90/120/180 天涨幅前十，每小时自动更新">
+<meta name="description" content="美股、加密货币、日股、A股、港股、韩股、台股 30/90/120/180 天涨幅前十，附全市场相对强度、信号标签和行业轮动，每小时自动更新">
 <title>全球涨幅榜</title>
 <style>
 :root{--bg:#f3f4f7;--card:#fff;--ink:#14161a;--ink2:#3d434d;--mute:#8a919c;--line:#eceef2;--up:#e0352b;--upbg:#fdecea;--down:#139a4a;--downbg:#e7f6ed;--acc:#2a5bd7;--accbg:#eaf0fd;--chip:#f1f3f6;--gold:#c8901a}
@@ -62,7 +62,33 @@ main.single{grid-template-columns:1fr;max-width:980px;margin:0 auto}
 @keyframes s{to{transform:rotate(360deg)}}
 footer{color:var(--mute);font-size:12px;text-align:center;padding:0 24px 30px;max-width:900px;margin:0 auto}
 @media (max-width:640px){header{padding:12px 16px}main{padding:14px 16px;grid-template-columns:1fr}.right svg{display:none}#go{margin-left:0;width:100%}}
+
+.rsb{font-size:10px;font-weight:700;line-height:1.1;text-align:center;border-radius:5px;padding:2px 0;width:30px;font-variant-numeric:tabular-nums}
+.rsb small{display:block;font-weight:500;font-size:9px;opacity:.85}
+.rs-a{background:var(--upbg);color:var(--up)}.rs-b{background:var(--chip);color:var(--ink2)}.rs-c{background:var(--chip);color:var(--mute)}
+.sigs{grid-column:2/4;display:flex;gap:6px;flex-wrap:wrap}
+.sg{font-size:12px;padding:2px 8px;border-radius:6px;white-space:nowrap;cursor:help}
+.sg.good{background:var(--accbg);color:var(--acc)}.sg.warn{background:#fff1e0;color:#b85c00}.sg.info{background:#f6efd9;color:#8a6100}
+@media (prefers-color-scheme:dark){.sg.warn{background:#3a2a14;color:#f0a050}.sg.info{background:#33290f;color:#e5b24a}}
+.mk{font-size:12px;color:var(--mute);line-height:1.7;padding:2px 0 8px}
+.mk b{color:var(--ink2);font-weight:600}
+.ind{display:inline-block;margin:2px 6px 2px 0;padding:1px 8px;border-radius:6px;background:var(--chip);color:var(--ink2);white-space:nowrap}
+.ind i{font-style:normal;color:var(--up);font-weight:600}
+.note{font-size:12px;color:var(--mute);background:var(--chip);border-radius:8px;padding:6px 10px;margin:2px 0 8px}
+#focus{padding:14px 24px 0;display:none}
+#focus .fb{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;display:flex;gap:8px;align-items:center;overflow-x:auto;white-space:nowrap}
+#focus .fb b{font-size:13px;margin-right:4px}
+#focus a{font-size:12px;padding:3px 9px;border-radius:7px;background:var(--chip);color:var(--ink2);text-decoration:none}
+#focus a:hover{color:var(--acc)}
+details.help{margin:14px 24px 0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 16px;font-size:13px;color:var(--ink2)}
+details.help summary{cursor:pointer;font-weight:600;color:var(--ink)}
+details.help table{border-collapse:collapse;margin:8px 0;width:100%}
+details.help td{padding:5px 8px;border-top:1px solid var(--line);vertical-align:top}
+details.help td:first-child{white-space:nowrap}
+.warnbox{color:#b85c00}
+@media (max-width:640px){#focus{padding:12px 16px 0}details.help{margin:12px 16px 0}}
 </style>
+
 </head>
 <body>
 <header>
@@ -70,29 +96,48 @@ footer{color:var(--mute);font-size:12px;text-align:center;padding:0 24px 30px;ma
   <div class="bar">
     <div class="seg" id="days"><button data-v="30">1个月</button><button data-v="90" class="on">90天</button><button data-v="120">120天</button><button data-v="180">180天</button></div>
     <div class="seg" id="mkt"><button data-v="all" class="on">全部市场</button><button data-v="us">美股</button><button data-v="crypto">加密货币</button><button data-v="jp">日本</button><button data-v="cn">A股</button><button data-v="hk">港股</button><button data-v="kr">韩国</button><button data-v="tw">台湾</button></div>
-    <div class="seg" id="cmp" title="和多久之前的排名比较（按历史日线回算）"><button data-v="1d" class="on">较上个交易日</button><button data-v="7d">较7天前</button><button data-v="30d">较30天前</button></div>
     <select id="cap" title="过滤掉市值太小的股票（加密货币另有门槛：市值≥3亿美元且24h成交≥1000万美元）">
       <option value="1e8" selected>市值 ≥ 1亿美元</option><option value="1e9">市值 ≥ 10亿美元</option>
     </select>
     <button id="go">⚡ 一键获取最新前十</button>
   </div>
 </header>
+<details class="help">
+  <summary>📖 怎么看这些信号？（RS 评分、标签、行业热度）</summary>
+  <p><b>RS 评分</b>（排名下面的小方块）：这只标的在<b>整个市场</b>（市值≥1亿美元的普通股，约几千只）里的相对强度百分位，1~99，99 表示强于 99% 的股票。计算：30 天 20% + 90 天 40% + 180 天 20% + 1 年 20% 涨幅百分位加权。小字是较前一交易日的变化。</p>
+  <table>
+    <tr><td>🆕 新上榜</td><td>昨天还不在这个榜的前十（每日快照对比）</td></tr>
+    <tr><td>👑 连续在榜 N 天</td><td>连续 N 天进入本榜前十，强势持续</td></tr>
+    <tr><td>🐎 新晋强势</td><td>7 天前全市场 RS 不到 80，现在 ≥90：刚开始走强</td></tr>
+    <tr><td>🎯 三周期共振</td><td>30/90/180 天涨幅都在全市场前 20%：趋势持续性较好</td></tr>
+    <tr><td>📍 贴近52周新高</td><td>距 52 周最高价不到 5%（George-Hwang 2004：贴近新高的强势股延续性更好）</td></tr>
+    <tr><td class="warnbox">⚡ 仅短期暴涨</td><td>1 个月涨幅全市场前 5%，但 180 天在后半段：短期反转风险高</td></tr>
+    <tr><td class="warnbox">📉 高点回落</td><td>已从 52 周高点回落超过 25%：强势可能已过去</td></tr>
+    <tr><td class="warnbox">🔥 过热</td><td>高出 20 日均线 60% 以上，或近 5 天有单日涨超 50%</td></tr>
+    <tr><td class="warnbox">💧 低流动性</td><td>近 30 日日均成交额不足 100 万美元：易被操纵、难进出</td></tr>
+  </table>
+  <p><b>市场宽度</b>：全市场 90 天上涨的比例、贴近 52 周新高的比例、站上 20 日均线的比例，判断是普涨还是少数股独涨。<b>领涨行业</b>：按行业统计 RS≥90 的强势股占比（全市场平均约 10%），占比越高说明资金越集中在这个行业。</p>
+  <p class="warnbox">⚠️ 本榜只按过去的涨幅排序，标签由固定规则自动生成，不代表看多或看空，也不构成投资建议。研究显示：A 股和 30 天榜的"追涨"历史上更常是反向信号；小盘股、加密货币波动大、可能很快回吐。请自己核实公告和流动性。</p>
+</details>
+<div id="focus"><div class="fb"><b>🔎 今日焦点</b><span id="fitems"></span></div></div>
 <main id="out"></main>
-<footer>涨幅 = 最新价 ÷ N 个自然日前的收盘价 − 1（日线精确计算）。股票只统计普通股，剔除上市不足 N 天的新股；加密货币只保留市值 ≥ 3 亿美元、24 小时成交额 ≥ 1000 万美元的币种，并剔除稳定币、包装币、质押衍生币和代币化股票。<br>排名变化：用同一批候选标的的历史日线，回算上个交易日、7 天前、30 天前当时的 N 天涨幅排名后对比（▲上升 ▼下降 「新」=当时不在候选池）。<br>主营简介来自东方财富 F10 / Yahoo Finance / CoinGecko（外文自动翻译）；业绩为最新一期财报同比；新闻为近 30 天最新一条。数据每小时自动重新计算一次。仅供参考，不构成投资建议。</footer>
+<footer>涨幅 = 最新价 ÷ N 个自然日前的收盘价 − 1（日线精确计算）。股票只统计普通股，剔除上市不足 N 天的新股；加密货币只保留市值 ≥ 3 亿美元、24 小时成交额 ≥ 1000 万美元的币种，并剔除稳定币、包装币、质押衍生币和代币化股票。<br>RS、市场宽度、行业热度来自 TradingView 全市场数据；新上榜/在榜天数/7 天 RS 变化来自每日快照（2026-12-06 起积累）。主营简介来自东方财富 F10 / Yahoo Finance / CoinGecko（外文自动翻译）；业绩为最新一期财报同比；新闻为近 30 天最新一条。数据每小时自动重新计算。仅供参考，不构成投资建议。</footer>
 <script>
 const NAMES={us:"🇺🇸 美股",crypto:"🪙 加密货币",jp:"🇯🇵 日本股市",cn:"🇨🇳 A股",hk:"🇭🇰 港股",kr:"🇰🇷 韩国股市",tw:"🇹🇼 台湾股市"};
+const SHORT={us:"美股",crypto:"加密",jp:"日股",cn:"A股",hk:"港股",kr:"韩股",tw:"台股"};
 const ORDER=["us","crypto","jp","cn","hk","kr","tw"];
 const $=s=>document.querySelector(s);
-let st={days:90,mkt:"all",cmp:"1d"};const RES={};const CMPN={"1d":"上个交易日","7d":"7天前","30d":"30天前"};
-try{const s=JSON.parse(localStorage.getItem("zfb")||"{}");if(s.days)st.days=s.days;if(s.mkt)st.mkt=s.mkt;if(s.cmp)st.cmp=s.cmp;if(s.cap==="1e8"||s.cap==="1e9")$("#cap").value=s.cap}catch(e){}
-function save(){try{localStorage.setItem("zfb",JSON.stringify({days:st.days,mkt:st.mkt,cmp:st.cmp,cap:$("#cap").value}))}catch(e){}}
-function seg(id,key){const el=$(id);el.querySelectorAll("button").forEach(b=>{b.classList.toggle("on",b.dataset.v==String(st[key]));b.onclick=()=>{st[key]=key=="days"?+b.dataset.v:b.dataset.v;el.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));save();key=="cmp"?Object.keys(RES).forEach(m=>render(m,RES[m])):run(false)}})}
-seg("#days","days");seg("#cmp","cmp");seg("#mkt","mkt");$("#cap").onchange=()=>{save();run(false)};
+let st={days:90,mkt:"all"};const RES={};
+try{const s=JSON.parse(localStorage.getItem("zfb")||"{}");if(s.days)st.days=s.days;if(s.mkt)st.mkt=s.mkt;if(s.cap==="1e8"||s.cap==="1e9")$("#cap").value=s.cap}catch(e){}
+function save(){try{localStorage.setItem("zfb",JSON.stringify({days:st.days,mkt:st.mkt,cap:$("#cap").value}))}catch(e){}}
+function seg(id,key){const el=$(id);el.querySelectorAll("button").forEach(b=>{b.classList.toggle("on",b.dataset.v==String(st[key]));b.onclick=()=>{st[key]=key=="days"?+b.dataset.v:b.dataset.v;el.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));save();run(false)}})}
+seg("#days","days");seg("#mkt","mkt");$("#cap").onchange=()=>{save();run(false)};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pct=v=>v==null?"—":(v>=0?"+":"")+(Math.abs(v)>=1000?v.toFixed(0):v.toFixed(1))+"%";
 const fmtPx=v=>v==null?"":(v>=1000?v.toLocaleString("en-US",{maximumFractionDigits:0}):v>=1?v.toFixed(2):v.toPrecision(3));
 const usd=v=>v==null?"":v>=1e12?(v/1e12).toFixed(2)+"万亿美元":v>=1e8?(v/1e8).toFixed(v>=1e10?0:1)+"亿美元":(v/1e4).toFixed(0)+"万美元";
 const times=g=>(1+g/100).toFixed(1).replace(/\.0$/,"");
+const tvurl=s=>"https://www.tradingview.com/chart/?symbol="+encodeURIComponent(s);
 function spark(a){if(!a||a.length<2)return"";const w=84,h=30,mn=Math.min(...a),mx=Math.max(...a),r=mx-mn||1;
  const p=a.map((v,i)=>(i*w/(a.length-1)).toFixed(1)+","+(h-2-(v-mn)/r*(h-4)).toFixed(1)).join(" ");
  const c=a[a.length-1]>=a[0]?"var(--up)":"var(--down)";return`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round" points="${p}"/></svg>`}
@@ -102,39 +147,54 @@ function finChips(f){if(!f)return"";const out=[];const per=(f.period||"").replac
  else if(f.ni!=null){const g=f.ni;out.push(g>=100?`<span class="c hot"><em>净利</em>增至${times(g)}倍</span>`:`<span class="c ${g>=0?"u":"d"}"><em>净利</em>${pct(g)}</span>`)}
  else if(f.ni_val!=null&&f.ni_val>0){out.push(`<span class="c u"><em>净利</em>单季盈利</span>`)}
  return out.join("")}
-function card(m){const d=document.createElement("section");d.className="card";d.id="c-"+m;d.innerHTML=`<h2>${NAMES[m]} <span class="meta"></span></h2><div class="state"><span class="spin"></span>正在获取最新行情和公司资料…</div>`;return d}
-function move(it,i){const p=(it.prev||{})[st.cmp],now=i+1,w=CMPN[st.cmp];
- if(p==null)return`<span class="mv n" title="${w}不在候选池内（新上榜）">新</span>`;
- if(p==now)return`<span class="mv s" title="${w}也是第${p}名">—</span>`;
- return p>now?`<span class="mv u" title="${w}第${p}名">▲${p-now}</span>`:`<span class="mv d" title="${w}第${p}名">▼${now-p}</span>`}
+function rsBadge(sg){if(!sg||sg.rs==null)return"";const r=sg.rs,d=sg.rs_y!=null?r-sg.rs_y:null;
+ const cls=r>=90?"rs-a":r>=70?"rs-b":"rs-c";
+ let tip=`全市场相对强度 RS ${r}（强于 ${r}% 的股票）`;if(sg.rs_y!=null)tip+=`\n前一交易日 ${sg.rs_y}`;if(sg.rs_7d!=null)tip+=`\n7 天前 ${sg.rs_7d||"<70"}`;if(sg.rs_30d!=null)tip+=`\n30 天前 ${sg.rs_30d||"<70"}`;
+ if(sg.p30!=null)tip+=`\n涨幅百分位：30天 ${sg.p30} / 90天 ${sg.p90} / 180天 ${sg.p180??"—"}`;
+ return`<div class="rsb ${cls}" title="${esc(tip)}">RS${r}<small>${d==null?"":d>0?"▲"+d:d<0?"▼"+(-d):"—"}</small></div>`}
+function card(m){const d=document.createElement("section");d.className="card";d.id="c-"+m;d.innerHTML=`<h2>${NAMES[m]} <span class="meta"></span></h2><div class="state"><span class="spin"></span>正在加载…</div>`;return d}
 function item(it,i,days){
- const url="https://www.tradingview.com/chart/?symbol="+encodeURIComponent(it.symbol);
  const tags=(it.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("");
  const oth=["30","90","120","180"].filter(k=>k!=String(days)).map(k=>{const v=it.periods[k];return`${k}天 <i class="${v==null?"":v>=0?"u":"d"}">${pct(v)}</i>`}).join("　");
- const chips=[finChips(it.fin), it.cap_usd?`<span class="c"><em>市值</em>${usd(it.cap_usd)}</span>`:"", it.vol_usd?`<span class="c"><em>24h成交</em>${usd(it.vol_usd)}</span>`:""].join("");
+ const sigs=(it.sigtags||[]).map(t=>`<span class="sg ${t.k}" title="${esc(t.tip)}">${esc(t.t)}</span>`).join("");
+ const fh=it.sig&&it.sig.from_high!=null&&it.sig.from_high>-0.25&&it.sig.from_high<-0.05?`<span class="c"><em>距高点</em>${(it.sig.from_high*100).toFixed(0)}%</span>`:"";
+ const chips=[finChips(it.fin),fh,it.cap_usd?`<span class="c"><em>市值</em>${usd(it.cap_usd)}</span>`:"",it.vol_usd?`<span class="c"><em>24h成交</em>${usd(it.vol_usd)}</span>`:""].join("");
  const n=it.news&&it.news.title?`<div class="news">📰 <a href="${esc(it.news.url)}" target="_blank" title="${esc(it.news.title)}">${esc(it.news.title)}</a> · ${esc(it.news.date)}</div>`:"";
- return`<div class="it"><div class="rkc"><div class="rk ${i<3?"r"+(i+1):""}">${i+1}</div>${move(it,i)}</div>
- <div class="hd"><a href="${url}" target="_blank" title="${esc(it.name)}">${esc(it.name)}</a><span class="code">${esc(it.code)} · ${fmtPx(it.price)} ${esc(it.ccy||"")}</span>${tags}</div>
+ return`<div class="it"><div class="rkc"><div class="rk ${i<3?"r"+(i+1):""}">${i+1}</div>${rsBadge(it.sig)}</div>
+ <div class="hd"><a href="${tvurl(it.symbol)}" target="_blank" title="${esc(it.name)}">${esc(it.name)}</a><span class="code">${esc(it.code)} · ${fmtPx(it.price)} ${esc(it.ccy||"")}</span>${tags}</div>
  <div class="right" title="起点 ${esc(it.base_date||"?")}：${fmtPx(it.base_price)} → 现价 ${fmtPx(it.price)}">${spark(it.spark)}<span class="rt ${it.ret<0?"neg":""}">${it.approx?"≈":""}${pct(it.ret)}</span></div>
+ ${sigs?`<div class="sigs">${sigs}</div>`:""}
  ${it.biz?`<div class="biz"><b>主营</b>${esc(it.biz)}</div>`:""}
  ${chips?`<div class="chips">${chips}</div>`:""}${n}<div class="oth">${oth}</div></div>`}
-function render(m,res){const c=$("#c-"+m);if(!c)return;c.querySelectorAll(".state,.list,.drop").forEach(e=>e.remove());if(!res.error)RES[m]=res;
+function mkPanel(res){const b=res.breadth;let h="";
+ if(b){const dy=(b.up90-b.up90_y);h+=`<div class="mk">📊 <b>市场宽度</b>（${b.n} 只）：90 天上涨 <b>${b.up90}%</b>${Math.abs(dy)>=0.1?(dy>0?" ↑":" ↓")+Math.abs(dy).toFixed(1):""} · 贴近52周新高 <b>${b.near_high}%</b> · 站上20日线 <b>${b.above20}%</b></div>`}
+ if(res.industries&&res.industries.length){h+=`<div class="mk">🔥 <b>领涨${res.market=="crypto"?"板块":"行业"}</b>（RS≥90 强势股占比）：`+res.industries.slice(0,5).map(x=>{const d=x.hot-x.hot_y;return`<span class="ind" title="${esc(x.name)}：${x.size} 只中 ${x.hot} 只 RS≥90（前一交易日 ${x.hot_y} 只），行业 RS 中位数 ${x.med}">${esc(x.name)} <i>${Math.round(100*x.hot/x.size)}%</i>${d?` ${d>0?"↑":"↓"}${Math.abs(d)}`:""}</span>`}).join("")+`</div>`}
+ if(res.note)h+=`<div class="note">📚 ${esc(res.note)}</div>`;return h}
+function dropHtml(res){const d=res.dropped;
+ if(d==null)return`<div class="drop">🕓 每日快照从 2026-12-06 开始积累，「新上榜 / 连续在榜 / 跌出前十」明天起显示</div>`;
+ if(!d.items.length)return`<div class="drop">✅ 与 ${esc(d.date)} 相比，没有标的跌出前十</div>`;
+ return`<div class="drop">📉 <b>跌出前十</b>（${esc(d.date)} 还在榜）：`+d.items.map(x=>`<span><a href="${tvurl(x.symbol)}" target="_blank" style="color:inherit">${esc(x.name.length>22?x.name.slice(0,22)+"…":x.name)}</a> 第${x.prev} → ${x.now?"第"+x.now:"榜外"}${x.rs!=null?" · RS"+x.rs:""}</span>`).join("")+`</div>`}
+function render(m,res){const c=$("#c-"+m);if(!c)return;c.querySelectorAll(".state,.list,.drop,.mkw").forEach(e=>e.remove());
  if(res.error){c.insertAdjacentHTML("beforeend",`<div class="state err">获取失败：${esc(res.error)}<br>稍后再点一次刷新</div>`);return}
+ RES[m]=res;
  c.querySelector(".meta").textContent=`${res.days}天涨幅 · 入选池 ${res.universe} 只 · ${res.updated.slice(5,16)}`;
- c.insertAdjacentHTML("beforeend",res.items.length?`<div class="list">${res.items.map((it,i)=>item(it,i,res.days)).join("")}</div>`:`<div class="state">没有符合条件的标的，试试把市值门槛调低</div>`);
- const dr=(res.dropped||{})[st.cmp]||[];
- if(res.items.length)c.insertAdjacentHTML("beforeend",`<div class="drop">${dr.length?`📉 <b>跌出前十</b>（${CMPN[st.cmp]}还在榜）：`+dr.map(d=>`<span><a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(d.symbol)}" target="_blank" style="color:inherit">${esc(d.name.length>22?d.name.slice(0,22)+"…":d.name)}</a> 第${d.prev} → ${d.now?"第"+d.now:"出池"}</span>`).join(""):`✅ 与${CMPN[st.cmp]}相比，没有标的跌出前十`}</div>`)}
+ c.insertAdjacentHTML("beforeend",`<div class="mkw">${mkPanel(res)}</div>`);
+ c.insertAdjacentHTML("beforeend",res.items.length?`<div class="list">${res.items.map((it,i)=>item(it,i,res.days)).join("")}</div>`:`<div class="state">没有符合条件的标的</div>`);
+ if(res.items.length)c.insertAdjacentHTML("beforeend",dropHtml(res))}
+function focus(){const out=[];
+ for(const m of ORDER){const r=RES[m];if(!r)continue;r.items.forEach((it,i)=>{const ks=(it.sigtags||[]).map(t=>t.t);
+  const good=ks.some(k=>k.startsWith("🐎"))?"🐎 新晋强势":ks.some(k=>k.startsWith("🆕"))&&!ks.some(k=>/过热|仅短期|低流动/.test(k))?"🆕 新上榜":ks.some(k=>k.startsWith("🎯"))&&ks.some(k=>k.startsWith("📍"))&&!ks.some(k=>/过热|低流动/.test(k))?"🎯📍 共振+新高":null;
+  if(good)out.push(`<a href="#c-${m}" title="${esc(it.name)} 第${i+1}名 ${pct(it.ret)}">${SHORT[m]} · ${esc(it.name.length>14?it.name.slice(0,14)+"…":it.name)} ${good}</a>`)})}
+ $("#fitems").innerHTML=out.join(" ");$("#focus").style.display=out.length?"block":"none"}
 let runId=0;
 async function run(fresh){const id=++runId;const ms=st.mkt=="all"?ORDER:[st.mkt];const out=$("#out");out.className=ms.length==1?"single":"";out.innerHTML="";for(const k in RES)delete RES[k];ms.forEach(m=>out.appendChild(card(m)));
- const go=$("#go");go.disabled=true;go.textContent="获取中…";$("#stamp").textContent="正在加载最新榜单…";
- const q=[...ms];const worker=async()=>{while(q.length){const m=q.shift();let res;
+ const go=$("#go");go.disabled=true;go.textContent="加载中…";
+ await Promise.all(ms.map(async m=>{let res;
    try{const r=await fetch(`data/${m}_${st.days}_${$("#cap").value}.json?v=${Date.now()}`,{cache:"no-store"});if(!r.ok)throw 0;res=await r.json()}catch(e){res={error:"数据加载失败，请检查网络后再点一次"}}
-   if(id===runId)render(m,res)}};
- await Promise.all(ms.map(()=>worker()));
- if(id!==runId)return;go.disabled=false;go.textContent="⚡ 一键获取最新前十";
- try{const mt=await (await fetch("data/meta.json?v="+Date.now(),{cache:"no-store"})).json();$("#stamp").textContent="数据更新于 "+mt.updated+"（北京时间，每小时自动更新）"}catch(e){$("#stamp").textContent="数据每小时自动更新"}}
+   if(id===runId)render(m,res)}));
+ if(id!==runId)return;focus();go.disabled=false;go.textContent="⚡ 一键获取最新前十";
+ try{const mt=await (await fetch("data/meta.json?v="+Date.now(),{cache:"no-store"})).json();$("#stamp").textContent="数据更新于 "+mt.updated+"（北京时间，每小时自动更新）"}catch(e){}}
 $("#go").onclick=()=>run(true);
-
 run(false);
 </script>
 </body>

@@ -34,8 +34,22 @@ jobs:
           for m in us crypto jp cn hk kr tw; do for d in 30 90 120 180; do for c in 1e8 1e9; do
             curl -sf -m 10 "$base/${m}_${d}_${c}.json" -o "site/data/${m}_${d}_${c}.json" || rm -f "site/data/${m}_${d}_${c}.json"
           done; done; done
+      - name: 取出每日快照历史（history 分支）
+        uses: actions/checkout@v4
+        with:
+          ref: history
+          path: history
       - name: 计算最新榜单
         run: python build.py
+      - name: 保存今天的快照到 history 分支
+        run: |
+          cd history
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -q -m "snapshot $(TZ=Asia/Shanghai date +%F_%H%M)"
+          for i in 1 2 3; do git push -q && break; git pull -q --rebase; done
       - name: 保存公司简介缓存
         if: always()
         uses: actions/cache/save@v4

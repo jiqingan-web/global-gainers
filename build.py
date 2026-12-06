@@ -1,17 +1,33 @@
 #!/usr/bin/env python3
-"""GitHub Actions 每小时运行：把 7 个市场 × 4 个周期 × 2 档市值的前十算好，写到 site/data/。"""
-import json, os, sys, time
+"""GitHub Actions 每小时运行：
+1) 把 7 个市场 × 4 个周期 × 2 档市值的前十算好，写到 site/data/；
+2) 读写 history/snap/YYYY-MM-DD.json 每日快照（全市场 RS + 各榜前十），用于在榜天数、新上榜、7/30 天 RS 变化。"""
+import glob, json, os, sys, time
 import gainers as g
 
-# 一次运行内，日线、汇率等都复用，不过期
 _orig = g.cache_get
-g.cache_get = lambda k, ttl: _orig(k, 10 ** 9)
+g.cache_get = lambda k, ttl: _orig(k, 10 ** 9)      # 一次运行内数据复用
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site", "data")
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(ROOT, "site", "data")
+SNAP = os.path.join(ROOT, "history", "snap")
 os.makedirs(OUT, exist_ok=True)
+os.makedirs(SNAP, exist_ok=True)
+
+today = g.today_bj()
+for f in sorted(glob.glob(os.path.join(SNAP, "*.json")))[-45:]:
+    d = os.path.basename(f)[:-5]
+    if d < today:
+        try:
+            g.HISTORY[d] = json.load(open(f, encoding="utf-8"))
+        except Exception:
+            pass
+print("载入历史快照 %d 天" % len(g.HISTORY))
+
 CAPS = {"1e8": 1e8, "1e9": 1e9}
 markets = sys.argv[1:] or list(g.MARKETS)
 ok, fail = 0, []
+snap = {}
 t0 = time.time()
 for m in markets:
     for d in (30, 90, 120, 180):
@@ -23,14 +39,36 @@ for m in markets:
                     raise RuntimeError("空结果")
                 with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
                     json.dump(res, f, ensure_ascii=False, separators=(",", ":"))
+                snap.setdefault(m, {"rs": {}, "top": {}})["top"][res["key"]] = [i["symbol"] for i in res["items"]]
                 ok += 1
                 print("ok  ", name, len(res["items"]), "%.0fs" % (time.time() - t0), flush=True)
-            except Exception as e:      # 失败就保留上一版文件（由工作流从线上恢复）
+            except Exception as e:
                 fail.append(name)
                 print("FAIL", name, repr(e), flush=True)
+    if m in snap:
+        try:
+            ms = g.market_scan(m)
+            snap[m]["rs"] = {s: x["rs"] for s, x in ms["syms"].items() if (x["rs"] or 0) >= 70}
+            snap[m]["breadth"] = ms["breadth"]
+        except Exception as e:
+            print("RS 快照失败", m, repr(e))
+
+# 今天的快照：每小时覆盖，当天最后一次运行的结果留下
+if snap:
+    path = os.path.join(SNAP, today + ".json")
+    old = {}
+    if os.path.exists(path):
+        try:
+            old = json.load(open(path, encoding="utf-8"))
+        except Exception:
+            pass
+    old.update(snap)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(old, f, ensure_ascii=False, separators=(",", ":"))
+
 with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
     json.dump({"updated": time.strftime("%Y-%m-%d %H:%M", time.gmtime(time.time() + 8 * 3600)),
-               "ok": ok, "fail": fail}, f, ensure_ascii=False)
+               "ok": ok, "fail": fail, "history_days": len(g.HISTORY)}, f, ensure_ascii=False)
 print("翻译统计", g.TR_STATS)
 print("done ok=%d fail=%d in %.0fs" % (ok, len(fail), time.time() - t0))
 sys.exit(1 if ok == 0 else 0)

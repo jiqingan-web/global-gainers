@@ -2,3 +2,4 @@ profiles.json
 profiles.json.tmp
 __pycache__/
 site/data/
+history/
