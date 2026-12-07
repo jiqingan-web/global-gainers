@@ -441,7 +441,11 @@ def speed_study(events, R, tier, wide, dec, A, D, ref, iser):
                 terms[b][h][0].append((k, w[0] - COST - w[1]))
                 if not np.isnan(w[2]):
                     terms[b][h][1].append((k, w[0] - COST - w[2]))
-        tstat = {b: {str(h): {"mkt": stats(v[h][0], 60), "ctl": stats(v[h][1], 60)} for h in SP_HS} for b, v in terms.items()}
+        early = lambda lst: [x for x in lst if ref[x[0]] < SPLIT_DATE]
+        late = lambda lst: [x for x in lst if ref[x[0]] >= SPLIT_DATE]
+        tstat = {b: {str(h): {"mkt": stats(v[h][0], 60), "ctl": stats(v[h][1], 60),
+                              "p1": stats(early(v[h][1]), 60), "p2": stats(late(v[h][1]), 60)} for h in SP_HS}
+                 for b, v in terms.items()}
         tbs = [tb for _, _, tb, _ in info]
         dist = {b: sum(1 for tb in tbs if speed_bucket(tb, cut) == b) for b in SP_BUCKETS}
         qs = np.percentile(tbv, [10, 25, 50, 75, 90]).round().tolist() if len(tbv) else []
