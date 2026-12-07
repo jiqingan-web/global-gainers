@@ -147,7 +147,7 @@ function render(){
     b.classList.toggle("on",b.dataset.v==st[key]);b.onclick=()=>{st[key]=b.dataset.v;save();render()}})}
   const V=D.versions[st.ver],h=st.h;
   document.getElementById("stamp").textContent=`股票池 ${D.used} 只 · 事件期 ${D.span} · 每周更新于 ${D.generated}`;
-  document.getElementById("caps").innerHTML="今天各名次的市值门槛："+Object.entries(D.capat).map(([n,c])=>`<span>第${n}名 ≈ ${c>=100?Math.round(c):c} 亿美元×10</span>`).join("");
+  document.getElementById("caps").innerHTML="今天各名次的市值门槛："+Object.entries(D.capat).map(([n,c])=>`<span>第${n}名 ≈ ${Math.round(c*10).toLocaleString()} 亿美元</span>`).join("");
   // 事件
   const all=[];ORDER.forEach(k=>{if(V.events[k])all.push(V.events[k][h].mkt,V.events[k][h].ctl)});const R=rangeOf(all);
   let t=HEAD(R);
@@ -159,7 +159,7 @@ function render(){
   const ce=document.getElementById("ce");ce.innerHTML=ck.map(k=>`<option value="${k}" ${k==st.ce?"selected":""}>${EV[k]}</option>`).join("");
   ce.onchange=e=>{st.ce=e.target.value;save();render()};
   const C=V.cond[st.ce]||{};
-  const tags=Object.keys(C).filter(k=>C[k][h].mkt.n>0).sort((a,b)=>{const ia=TAGORDER.indexOf(a),ib=TAGORDER.indexOf(b);
+  const tags=Object.keys(C).filter(k=>C[k][h].mkt.n>=5).sort((a,b)=>{const ia=TAGORDER.indexOf(a),ib=TAGORDER.indexOf(b);
     if(ia>=0||ib>=0)return(ia<0?99:ia)-(ib<0?99:ib);return(C[b][h].mkt.n||0)-(C[a][h].mkt.n||0)});
   const R2=rangeOf(tags.flatMap(k=>[C[k][h].mkt,C[k][h].ctl]));
   let t2=HEAD(R2).replace("<th>事件</th>","<th>分组</th>"),last="";
