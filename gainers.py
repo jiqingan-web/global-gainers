@@ -186,6 +186,9 @@ def history(mkey, r):
         close = r.get("close")
         if close and abs(pts[-1][1] / close - 1) > 0.3:   # 价格对不上 → 可能不是同一个标的
             continue
+        if any(not (-0.75 < pts[i][1] / pts[i - 1][1] - 1 < 2.0) for i in range(1, len(pts))):
+            continue                                     # 单日 +200% / -75%：多半是合股拆股没复权
+
         result = (pts, src)
         break
     cache_put(key, result)
