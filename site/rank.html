@@ -6,8 +6,8 @@
 <meta name="description" content="美股大盘股（市值排名前500）市值排名突破之后 20/60/120 个交易日的超额收益：10年数据、动量对照、样本外检验、条件分组与模拟策略">
 <title>市值排名突破</title>
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--ink:#15171b;--ink2:#41464f;--mute:#8b919b;--line:#eceef1;--up:#e0352b;--upbg:#fdecea;--down:#139a4a;--downbg:#e7f6ed;--acc:#2a5bd7;--accbg:#eaf0fd;--chip:#f2f3f6;--warn:#b85c00;--warnbg:#fff1e0;--grid:#e3e5e9;--bench:#9aa0aa}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d0f13;--card:#161920;--ink:#eceef1;--ink2:#c3c8d0;--mute:#868d98;--line:#242832;--up:#ff5d52;--upbg:#3a1a19;--down:#38c978;--downbg:#14301f;--acc:#7397ff;--accbg:#1c2540;--chip:#20242d;--warn:#f0a050;--warnbg:#3a2a14;--grid:#2a2e38;--bench:#6d7480}}
+:root{--bg:#f4f5f7;--card:#fff;--ink:#15171b;--ink2:#41464f;--mute:#8b919b;--line:#eceef1;--up:#e0352b;--upbg:#fdecea;--down:#139a4a;--downbg:#e7f6ed;--acc:#2a5bd7;--accbg:#eaf0fd;--chip:#f2f3f6;--warn:#b85c00;--warnbg:#fff1e0;--grid:#e3e5e9;--bench:#9aa0aa;--s1:#257de0;--s2:#f47230;--s3:#00b894}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d0f13;--card:#161920;--ink:#eceef1;--ink2:#c3c8d0;--mute:#868d98;--line:#242832;--up:#ff5d52;--upbg:#3a1a19;--down:#38c978;--downbg:#14301f;--acc:#7397ff;--accbg:#1c2540;--chip:#20242d;--warn:#f0a050;--warnbg:#3a2a14;--grid:#2a2e38;--bench:#6d7480;--s1:#338ced;--s2:#e76624;--s3:#00a888}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
@@ -48,7 +48,8 @@ select{font:inherit;padding:4px 6px;border-radius:8px;border:1px solid var(--lin
 .legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
 #curve{position:relative}
 #curve svg{width:100%;height:240px;display:block}
-#tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);display:none;white-space:nowrap}
+#spdchart{position:relative}#spdchart svg{width:100%;height:260px;display:block}
+#tip2,#tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);display:none;white-space:nowrap}
 .kpis{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .kpi{background:var(--chip);border-radius:8px;padding:6px 10px;min-width:96px}
 .kpi b{display:block;font-size:16px}
@@ -76,6 +77,13 @@ select{font:inherit;padding:4px 6px;border-radius:8px;border:1px solid var(--lin
     <li><b>和单纯涨幅动量比，没有增量信息：</b>扣掉同一涨幅十分位、同一排名段的对照组后，各事件的超额都在 0 附近。</li>
     <li><b>条件分组里有几条值得以后跟踪、但不能当结论的线索</b>（分组很多，属于“挖”出来的）：① 排名翻倍但事件时仍在 201–500 名的（n=40），之后 60 天相对对照 −15.7%，显著；同样翻倍但已进前100的为正（不显著）。② 排名跃升/创新高但 60 天涨幅 &lt;10% 的（排名靠别人下跌或增发抬上来），之后明显偏弱。③ 排名创一年新高且未放量的，120 天相对对照 +7.6%（刚好显著）。</li>
   </ul>
+  <h3>你提的问题：突破快就短拿、突破慢就长拿，会不会更好？</h3>
+  <ul>
+    <li><b>前提不成立：快突破之后没有“短命的动量”可吃，而是直接回落。</b>7 天内排名就提升 25% 以上的快跃升，之后 10 天相对对照 −1.5%、60 天 −3.9%（显著），而且 2017–2022.6 和 2022.7 以后两段都是负的——这是这次最稳的发现。2 天内就跳到排名新高的，5 天就跑输 2.3%。</li>
+    <li><b>反过来，慢慢爬上排名新高的才持续：</b>60 天 +3.0%、90 天 +5.6%（显著），两段方向一致，但样本只有 26 和 42 个。这和学术上的“温水煮青蛙”效应（Da、Gurun、Warachka 2014）一致：一点一点累积的信息带来的动量更持久，一次性跳出来的消息容易被修正。</li>
+    <li><b>按速度定持有期（持有天数 = k × 突破用时）不比固定持有好：</b>和“同样平均天数的固定持有”逐笔配对，所有 k、所有事件类型的差都不显著；在“进入前N名”合并样本里，k=0.5（快的拿得最短）还是几种里最差的。跌破 20 日均线就离场的规则同样约等于 0。</li>
+    <li><b>能用的不是“快的少拿几天”，而是“快的不碰”：</b>大盘股排名突然跳升时别追；在门槛附近磨蹭很久才勉强跨过的（“进入前N名”中的慢组）两段也都偏弱。</li>
+  </ul>
   <div class="caps" id="caps"></div>
 </section>
 
@@ -101,6 +109,21 @@ select{font:inherit;padding:4px 6px;border-radius:8px;border:1px solid var(--lin
   <div id="curve"><svg id="svg" role="img" aria-label="策略净值与基准净值"></svg><div id="tip"></div></div>
   <h3>逐年超额（策略/基准 − 1）</h3>
   <div class="tw"><table id="yr"></table></div>
+</section>
+
+<section>
+  <h2>突破速度与持有期</h2>
+  <p class="note"><b>突破用时</b> = 事件当天排名为 r，往回数到最后一次排名还在 1.25r 之外（或不在榜）的那天，中间隔了多少个交易日；一年内都在 1.25r 以内记为最慢。每类事件内部按突破用时三等分为快/中/慢。下图是三组买入后第 5~120 天的累计超额（相对动量对照）：如果“快突破动量短、慢突破动量长”成立，快组的线应该早早见顶、慢组的线晚见顶。实心点 = 该点 95% 区间不含 0。</p>
+  <div class="bar" style="margin:6px 0">
+    <select id="sset"></select>
+    <div class="seg" id="sper"><button data-v="ctl" class="on">全部</button><button data-v="p1">2017–2022.6</button><button data-v="p2">2022.7–</button></div>
+  </div>
+  <div class="legend" id="slegend"></div>
+  <div id="spdchart"><svg id="svg2" role="img" aria-label="快中慢三组突破后的累计超额"></svg><div id="tip2" style="display:none"></div></div>
+  <div class="tw"><table id="sterm"></table></div>
+  <h3>持有规则对比</h3>
+  <p class="note">固定N天；按速度定持有 = clip(k × 突破用时, 5, 120) 天（一年内都没离开 1.25r 的按 120 天）；均线离场 = 买入 5 天后收盘跌破 20 日均线就卖、最多 120 天。<b>“对同天数固定持有”</b>是关键一列：同一批交易，改成固定持有“该规则的平均天数”，逐笔相减，正值才说明“按速度调整”本身有用。</p>
+  <div class="tw"><table id="srule"></table></div>
 </section>
 
 <section>
@@ -184,6 +207,58 @@ function render(){
   let t3=`<tr><th>事件</th><th>历史股本口径</th><th>当前股本口径</th><th>±10天重合</th><th>重合率</th></tr>`;
   ORDER.filter(k=>D.overlap[k]&&k!="mom").forEach(k=>{const o=D.overlap[k];t3+=`<tr><td>${EV[k]}</td><td>${o.hist}</td><td>${o.cur}</td><td>${o.near10}</td><td>${o.hist?Math.round(o.near10/o.hist*100):0}%</td></tr>`});
   document.getElementById("ovl").innerHTML=t3;
+  renderSpeed();
+}
+
+const SSET={enterAny:"首次进入前N名（全部门槛合并）",enter300:"首次进入前300",
+  "jump1.5":"60天排名提升≥1.5倍",high:"排名创一年新高"};
+const RULE={fix10:"固定10天",fix20:"固定20天",fix40:"固定40天",fix60:"固定60天",fix120:"固定120天",
+  "prop0.5":"按速度：0.5×突破用时","prop1":"按速度：1×突破用时","prop2":"按速度：2×突破用时",ma20:"跌破20日均线离场"};
+const BK=["快","中","慢"],BC=["var(--s1)","var(--s2)","var(--s3)"];
+function renderSpeed(){
+  const SP=D.speed;if(!SP)return;
+  if(!SP[st.ss])st.ss="enterAny";if(!st.sp)st.sp="ctl";
+  const sel=document.getElementById("sset");sel.innerHTML=Object.keys(SSET).filter(k=>SP[k]).map(k=>`<option value="${k}" ${k==st.ss?"selected":""}>${SSET[k]}</option>`).join("");
+  sel.onchange=e=>{st.ss=e.target.value;save();renderSpeed()};
+  document.getElementById("sper").querySelectorAll("button").forEach(b=>{b.classList.toggle("on",b.dataset.v==st.sp);b.onclick=()=>{st.sp=b.dataset.v;save();renderSpeed()}});
+  const S=SP[st.ss],hs=Object.keys(S.terms[BK[0]]).map(Number);
+  const c=S.cut;const rng=[`≤${c[0]}天`,`${c[0]+1}~${c[1]}天`,`>${c[1]}天`];
+  document.getElementById("slegend").innerHTML=BK.map((b,i)=>`<span><i style="background:${BC[i]}"></i>${b}（突破用时${rng[i]}，${S.dist[b]}个）</span>`).join("");
+  // 表
+  let t=`<tr><th>组别</th>${hs.map(h=>`<th>${h}天</th>`).join("")}</tr>`;
+  BK.forEach((b,i)=>{t+=`<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${BC[i]};margin-right:6px"></i>${b}</td>`+hs.map(h=>{const x=S.terms[b][h][st.sp];
+    return x&&x.mean!=null?`<td class="${cls(x)}" title="95%区间 [${f(x.lo)}, ${f(x.hi)}]，样本${x.n}">${f(x.mean)}%${x.lo>0||x.hi<0?"*":""}</td>`:`<td class="ns">样本${x?x.n:0}</td>`}).join("")+"</tr>"});
+  t+=`<tr><td colspan="${hs.length+1}" class="note">* = 95% 区间不含 0。数值为相对动量对照的平均累计超额。</td></tr>`;
+  document.getElementById("sterm").innerHTML=t;
+  drawTerms(S,hs);
+  // 规则表
+  const R=S.rules;let t2=`<tr><th>规则</th><th>平均持有</th><th>相对对照·全部</th><th>2017–2022.6</th><th>2022.7–</th><th>每20天超额</th><th>对同天数固定持有</th><th>前段</th><th>后段</th><th>策略年化/基准</th></tr>`;
+  Object.keys(RULE).filter(k=>R[k]).forEach(k=>{const x=R[k],v=x.vsfix,sg=x.strat||{};
+    const c1=s=>s&&s.mean!=null?`<td class="${cls(s)}" title="[${f(s.lo)}, ${f(s.hi)}] 样本${s.n}">${f(s.mean)}%${sig(s)}</td>`:`<td class="ns">–</td>`;
+    t2+=`<tr><td>${RULE[k]}</td><td>${x.hold}天</td>${c1(x.all.ctl)}${c1(x.p1.ctl)}${c1(x.p2.ctl)}<td>${f(x.per20,2)}%</td>${v?c1(v.all).replace("</td>",` <span class="note">vs ${v.H}天</span></td>`)+c1(v.p1)+c1(v.p2):'<td class="ns">基准</td><td></td><td></td>'}<td>${sg.ann!=null?f(sg.ann)+"% / "+f(sg.bench)+"%":"–"}</td></tr>`});
+  document.getElementById("srule").innerHTML=t2;
+}
+function drawTerms(S,hs){
+  const svg=document.getElementById("svg2"),W=svg.clientWidth||700,H=260,pl=44,pr=64,pt=12,pb=28;
+  const pts=BK.map(b=>hs.map(h=>{const x=S.terms[b][h][st.sp];return x&&x.mean!=null?{h,v:x.mean,s:x.lo>0||x.hi<0,x}:null}));
+  const vals=pts.flat().filter(Boolean).map(p=>p.v);if(!vals.length){svg.innerHTML="";return}
+  let lo=Math.min(0,...vals),hi=Math.max(0,...vals);const pad=Math.max(.5,(hi-lo)*.1);lo-=pad;hi+=pad;
+  const x=h=>pl+h/120*(W-pl-pr),y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb);
+  let g="";const step=(hi-lo)>12?4:(hi-lo)>6?2:1;
+  for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step)g+=`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="${v==0?"var(--mute)":"var(--grid)"}" stroke-width="1"/><text x="${pl-6}" y="${y(v)+4}" text-anchor="end" font-size="10.5" fill="var(--mute)">${v>0?"+":""}${v}%</text>`;
+  hs.forEach(h=>g+=`<text x="${x(h)}" y="${H-8}" text-anchor="middle" font-size="10.5" fill="var(--mute)">${h}天</text>`);
+  pts.forEach((ps,i)=>{const q=ps.filter(Boolean);if(!q.length)return;
+    g+=`<path d="${q.map((p,j)=>(j?"L":"M")+x(p.h).toFixed(1)+" "+y(p.v).toFixed(1)).join("")}" fill="none" stroke="${BC[i]}" stroke-width="2"/>`;
+    q.forEach(p=>g+=`<circle cx="${x(p.h)}" cy="${y(p.v)}" r="4" fill="${p.s?BC[i]:"var(--card)"}" stroke="${BC[i]}" stroke-width="2"/>`);
+    const L=q[q.length-1];g+=`<text x="${x(L.h)+8}" y="${y(L.v)+4}" font-size="11" fill="var(--ink2)">${BK[i]} ${f(L.v)}%</text>`});
+  g+=`<line id="xh2" y1="${pt}" y2="${H-pb}" stroke="var(--mute)" stroke-width="1" visibility="hidden"/><rect x="${pl}" y="0" width="${W-pl-pr}" height="${H}" fill="transparent" id="hit2"/>`;
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.innerHTML=g;
+  const tip=document.getElementById("tip2"),hit=svg.querySelector("#hit2");
+  hit.onpointermove=e=>{const r=svg.getBoundingClientRect(),dx=e.clientX-r.left;let best=hs[0];hs.forEach(h=>{if(Math.abs(x(h)-dx)<Math.abs(x(best)-dx))best=h});
+    const xh=svg.querySelector("#xh2");xh.setAttribute("x1",x(best));xh.setAttribute("x2",x(best));xh.setAttribute("visibility","visible");
+    tip.style.display="block";tip.innerHTML=`<b>持有 ${best} 天</b>`+BK.map((b,i)=>{const z=S.terms[b][best][st.sp];return `<br><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${BC[i]};margin-right:4px"></i>${b}：${z&&z.mean!=null?f(z.mean)+"% ["+f(z.lo)+", "+f(z.hi)+"]":"样本不足"}`}).join("");
+    const tx=x(best)+12;tip.style.left=(tx+200>W?x(best)-210:tx)+"px";tip.style.top="10px"};
+  hit.onpointerleave=()=>{tip.style.display="none";svg.querySelector("#xh2").setAttribute("visibility","hidden")};
 }
 function drawCurve(cv){
   const svg=document.getElementById("svg"),W=svg.clientWidth||700,H=240,pl=44,pr=10,pt=10,pb=24;
