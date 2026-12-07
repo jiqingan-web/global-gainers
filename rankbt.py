@@ -343,6 +343,9 @@ def run():
             if buy:
                 strat[key] = simulate(ks, js, D, tier, ref, iser)
         out[ver] = {"events": res, "cond": cond, "strat": strat}
+        if ver == "hist":
+            speed = speed_study(events, R, tier, wide, dec, A, D, ref, iser)
+            print("速度研究完成", "%.0fs" % (time.time() - t0), flush=True)
         print(ver, "完成", {k: len(evsets[(ver, k)]) for k in events}, "%.0fs" % (time.time() - t0), flush=True)
     overlap = {}
     for key in out["hist"]["events"]:
@@ -357,18 +360,167 @@ def run():
     capat = {str(n): round(float(lastcap[n - 1]) / 1e9, 1) for n in (20, 50, 100, 200, 300, 500, 1000) if n <= len(lastcap)}
     return {"pool": len(rows), "used": N, "bad": len(bad), "shares_hist": share_ok,
             "span": "%s ~ %s" % (day2str(ref[start]), day2str(ref[-1])), "start": day2str(ref[0]),
-            "capat": capat, "overlap": overlap, "versions": out}
+            "capat": capat, "overlap": overlap, "versions": out, "speed": speed}
 
-def simulate(ks, js, D, tier, ref, iser):
+SP_HS = (5, 10, 20, 40, 60, 90, 120)
+SP_FACTOR = 1.25
+SP_BUCKETS = ("快", "中", "慢")
+
+def build_time(R, k, j, back=250):
+    """突破用时: 事件日排名 r；往回找最后一次排名 ≥ 1.25r（或不在榜）的日子，返回相隔天数；一年内都在 1.25r 以内返回 None"""
+    r = R[k, j]
+    lo = max(0, k - back)
+    w = R[lo:k, j]
+    hit = np.nonzero(~(w < SP_FACTOR * r))[0]  # NaN 也算“在榜外”
+    return None if len(hit) == 0 else int(k - (lo + hit[-1]))
+
+def speed_bucket(tb, cut):
+    tb = 999 if tb is None else tb
+    return SP_BUCKETS[0] if tb <= cut[0] else SP_BUCKETS[1] if tb <= cut[1] else SP_BUCKETS[2]
+
+def speed_study(events, R, tier, wide, dec, A, D, ref, iser):
+    """突破速度 vs 动量持续时间：① 各速度组买入后 5~120 天的累计超额（看峰值在哪天）
+    ② 持有规则对比：固定 / 按突破用时比例 / 跌破20日均线离场；与“同平均天数的固定持有”逐笔配对"""
+    T, N = A.shape
+    MA20 = np.full((T, N), np.nan)
+    cs = np.vstack([np.zeros((1, N)), np.nancumsum(A, 0)])
+    MA20[19:] = (cs[20:] - cs[:-20]) / 20
+    # 事件集合
+    sets = {}
+    allent = []
+    for key, (EV, kind, Nn) in events.items():
+        if key.startswith("enter"):
+            allent += list(zip(*np.nonzero(EV)))
+    allent.sort()
+    last = {}
+    pooled = []
+    for k, j in allent:
+        if k - last.get(j, -999) > 20:
+            pooled.append((k, j))
+        last[j] = k
+    sets["enterAny"] = pooled
+    for key in ("enter300", "jump1.5", "high"):
+        sets[key] = sorted(zip(*np.nonzero(events[key][0])))
+    ctlmask = {}
+    def window_ex(k, j, s, e, cm):
+        """买入 s 收盘、卖出 e 收盘：返回 (个股收益, 前500等权收益, 对照组收益)，横截面 1%/99% 截尾"""
+        rr = A[e] / A[s] - 1
+        ok = wide[k] & ~np.isnan(rr)
+        if not ok.any() or np.isnan(rr[j]):
+            return None
+        lo, hi = np.percentile(rr[ok], [1, 99])
+        rc = np.clip(rr, lo, hi)
+        bm = rc[tier[k] & ~np.isnan(rr)]
+        cv = rc[cm & ~np.isnan(rr)] if cm is not None else np.array([])
+        return float(rc[j]), float(bm.mean()) if len(bm) else np.nan, float(cv.mean()) if len(cv) >= 3 else np.nan
+    out = {}
+    for name, evs in sets.items():
+        EVm = np.zeros((T, N), bool)
+        for k, j in evs:
+            EVm[k, j] = True
+        info = []
+        for k, j in evs:
+            if k + 2 + 5 >= T or np.isnan(dec[k, j]):
+                continue
+            r = R[k, j]
+            cm = (R[k] >= r / 2) & (R[k] <= r * 2) & (dec[k] == dec[k, j]) & ~EVm[k]
+            info.append((k, j, build_time(R, k, j), cm))
+        # ① 期限结构（按突破用时三分位分组）
+        tbv = np.array([999 if tb is None else tb for _, _, tb, _ in info])
+        cut = (float(np.percentile(tbv, 100 / 3)), float(np.percentile(tbv, 200 / 3))) if len(tbv) else (0, 0)
+        terms = {b: {h: ([], []) for h in SP_HS} for b in SP_BUCKETS}
+        for k, j, tb, cm in info:
+            b = speed_bucket(tb, cut)
+            for h in SP_HS:
+                s, e = k + 1, k + 1 + h
+                if e >= T:
+                    continue
+                w = window_ex(k, j, s, e, cm)
+                if not w or np.isnan(w[1]):
+                    continue
+                terms[b][h][0].append((k, w[0] - COST - w[1]))
+                if not np.isnan(w[2]):
+                    terms[b][h][1].append((k, w[0] - COST - w[2]))
+        tstat = {b: {str(h): {"mkt": stats(v[h][0], 60), "ctl": stats(v[h][1], 60)} for h in SP_HS} for b, v in terms.items()}
+        tbs = [tb for _, _, tb, _ in info]
+        dist = {b: sum(1 for tb in tbs if speed_bucket(tb, cut) == b) for b in SP_BUCKETS}
+        qs = np.percentile(tbv, [10, 25, 50, 75, 90]).round().tolist() if len(tbv) else []
+        none_pct = round(float((tbv == 999).mean()) * 100, 1) if len(tbv) else 0
+        # ② 持有规则
+        def hold_of(rule, k, j, tb):
+            s = k + 1
+            if rule.startswith("fix"):
+                return int(rule[3:])
+            if rule.startswith("prop"):
+                kk = float(rule[4:])
+                return 120 if tb is None else int(min(120, max(5, round(kk * tb))))
+            if rule == "ma20":
+                for d in range(s + 5, min(T - 1, s + 120) + 1):
+                    if A[d, j] < MA20[d, j]:
+                        return d - s
+                return 120
+        rules = ["fix10", "fix20", "fix40", "fix60", "fix120", "prop0.5", "prop1", "prop2", "ma20"]
+        per_rule = {}
+        trade_rows = {}
+        for rule in rules:
+            rows_ = []
+            for k, j, tb, cm in info:
+                H = hold_of(rule, k, j, tb)
+                s, e = k + 1, k + 1 + H
+                if e >= T:
+                    continue
+                w = window_ex(k, j, s, e, cm)
+                if not w or np.isnan(w[1]):
+                    continue
+                rows_.append((k, j, H, w[0] - COST - w[1], w[0] - COST - w[2] if not np.isnan(w[2]) else None))
+            trade_rows[rule] = rows_
+        # 与“同平均持有天数的固定持有”配对（动态规则才有）
+        for rule in rules:
+            rows_ = trade_rows[rule]
+            if not rows_:
+                continue
+            avgH = float(np.mean([x[2] for x in rows_]))
+            def summ(sub):
+                return {"mkt": stats([(x[0], x[3]) for x in sub], 60),
+                        "ctl": stats([(x[0], x[4]) for x in sub if x[4] is not None], 60)}
+            p1 = [x for x in rows_ if ref[x[0]] < SPLIT_DATE]; p2 = [x for x in rows_ if ref[x[0]] >= SPLIT_DATE]
+            mk = np.mean([x[3] for x in rows_])
+            d = {"hold": round(avgH, 1), "all": summ(rows_), "p1": summ(p1), "p2": summ(p2),
+                 "per20": round(float(mk) / avgH * 20 * 100, 2)}
+            if not rule.startswith("fix"):
+                Hm = int(round(avgH))
+                pair = []
+                for k, j, H, ex, _ in rows_:
+                    e = k + 1 + Hm
+                    if e >= T:
+                        continue
+                    cm = None
+                    w = window_ex(k, j, k + 1, e, cm)
+                    if not w or np.isnan(w[1]):
+                        continue
+                    pair.append((k, ex - (w[0] - COST - w[1])))
+                d["vsfix"] = {"H": Hm, "all": stats(pair, 60),
+                              "p1": stats([x for x in pair if ref[x[0]] < SPLIT_DATE], 60),
+                              "p2": stats([x for x in pair if ref[x[0]] >= SPLIT_DATE], 60)}
+            ks_ = np.array([x[0] for x in rows_]); js_ = np.array([x[1] for x in rows_]); hs_ = np.array([x[2] for x in rows_])
+            sim = simulate(ks_, js_, D, tier, ref, iser, holds=hs_)
+            d["strat"] = {k_: v for k_, v in sim.items() if k_ != "yearly"} if sim else {}
+            per_rule[rule] = d
+        out[name] = {"n": len(info), "dist": dist, "cut": [round(c) for c in cut], "q": qs, "none_pct": none_pct,
+                     "terms": tstat, "rules": per_rule}
+        print("  速度", name, len(info), "三分位切点", cut, "分位数", qs, "一年内未曾在1.25r外%", none_pct, flush=True)
+    return out
+
+def simulate(ks, js, D, tier, ref, iser, holds=None):
     """信号次日收盘买入、每笔等额、不再平衡、持有 HOLD 天；空仓日按基准计。
     基准 = 当时前500名等权、每 HOLD 天再平衡（≈等权标普500）。另给标普500指数作参考。"""
     T, N = D.shape
     Dz = np.nan_to_num(D)
     before = np.zeros(T); after = np.zeros(T); cn = np.zeros(T); trades = []
-    for k, j in zip(ks, js):
+    for idx, (k, j) in enumerate(zip(ks, js)):
         if k + 2 >= T:
             continue
-        a, b = k + 2, min(T, k + 2 + HOLD)
+        a, b = k + 2, min(T, k + 2 + (HOLD if holds is None else int(holds[idx])))
         gv = np.cumprod(1 + Dz[a:b, j])
         prev = np.concatenate([[1.0], gv[:-1]])
         before[a:b] += prev; after[a:b] += gv; cn[a:b] += 1
