@@ -618,9 +618,10 @@ def market_scan(mkey):
         rss = sorted(x["rs"] for x in xs if x["rs"] is not None)
         inds.append({"name": gname, "hot": hot, "hot_y": hot_y, "size": len(xs),
                      "med": rss[len(rss) // 2] if rss else None})
+    ind_all = {i["name"]: [i["hot"], i["size"]] for i in inds}            # 所有行业（≥8 只）的强势股数/总数
     inds = [i for i in inds if i["hot"] >= 3]
     inds.sort(key=lambda i: (i["hot"] / i["size"], i["hot"]), reverse=True)   # 强势股占比（全市场平均约 10%）
-    res = {"syms": syms, "breadth": breadth, "ind": inds[:6]}
+    res = {"syms": syms, "breadth": breadth, "ind": inds[:6], "ind_all": ind_all}
     cache_put("ms:" + mkey, res)
     return res
 

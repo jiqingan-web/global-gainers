@@ -4,6 +4,7 @@
 2) 读写 history/snap/YYYY-MM-DD.json 每日快照（全市场 RS + 各榜前十），用于在榜天数、新上榜、7/30 天 RS 变化。"""
 import glob, json, os, sys, time
 import gainers as g
+import report
 
 _orig = g.cache_get
 g.cache_get = lambda k, ttl: _orig(k, 10 ** 9)      # 一次运行内数据复用
@@ -28,6 +29,7 @@ CAPS = {"1e8": 1e8, "1e9": 1e9, "5e9": 5e9, "1e10": 1e10}
 markets = sys.argv[1:] or list(g.MARKETS)
 ok, fail = 0, []
 snap = {}
+results = {}
 t0 = time.time()
 for m in markets:
     for d in (30, 90, 120, 180):
@@ -40,6 +42,7 @@ for m in markets:
                 with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
                     json.dump(res, f, ensure_ascii=False, separators=(",", ":"))
                 snap.setdefault(m, {"rs": {}, "top": {}})["top"][res["key"]] = [i["symbol"] for i in res["items"]]
+                results[(m, d, ck)] = res
                 ok += 1
                 print("ok  ", name, len(res["items"]), "%.0fs" % (time.time() - t0), flush=True)
             except Exception as e:
@@ -50,6 +53,7 @@ for m in markets:
             ms = g.market_scan(m)
             snap[m]["rs"] = {s: x["rs"] for s, x in ms["syms"].items() if (x["rs"] or 0) >= 70}
             snap[m]["breadth"] = ms["breadth"]
+            snap[m]["ind"] = ms.get("ind_all", {})
         except Exception as e:
             print("RS 快照失败", m, repr(e))
 
@@ -67,13 +71,38 @@ if snap:
         json.dump(old, f, ensure_ascii=False, separators=(",", ":"))
 
 bt = os.path.join(ROOT, "history", "bt", "backtest.json")     # 每周回测结果，随网页一起发布
+import shutil
 if os.path.exists(bt):
-    import shutil
     shutil.copy(bt, os.path.join(OUT, "backtest.json"))
 rb = os.path.join(ROOT, "history", "bt", "rankbt.json")    # 市值排名突破研究结果
 if os.path.exists(rb):
     import shutil
     shutil.copy(rb, os.path.join(OUT, "rankbt.json"))
+
+# 每日简报（固定规则自动生成）
+try:
+    btj = json.load(open(bt, encoding="utf-8")) if os.path.exists(bt) else {}
+    scans = {}
+    for m in markets:
+        try:
+            scans[m] = g.market_scan(m)
+        except Exception:
+            pass
+    rp = report.build_report(results, scans, g.HISTORY, btj, today)
+    RDIR = os.path.join(ROOT, "history", "report")
+    os.makedirs(RDIR, exist_ok=True)
+    os.makedirs(os.path.join(OUT, "reports"), exist_ok=True)
+    for path in (os.path.join(RDIR, today + ".json"), os.path.join(OUT, "report.json")):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(rp, f, ensure_ascii=False, separators=(",", ":"))
+    dates = sorted(os.path.basename(x)[:-5] for x in glob.glob(os.path.join(RDIR, "*.json")))[-90:]
+    for d in dates:
+        shutil.copy(os.path.join(RDIR, d + ".json"), os.path.join(OUT, "reports", d + ".json"))
+    with open(os.path.join(OUT, "reports", "index.json"), "w", encoding="utf-8") as f:
+        json.dump(dates[::-1], f)
+    print("简报：关注 %d 只，主题 %d 个" % (len(rp["watch"]), len(rp["themes"])))
+except Exception as e:
+    import traceback; traceback.print_exc()
 
 with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
     json.dump({"updated": time.strftime("%Y-%m-%d %H:%M", time.gmtime(time.time() + 8 * 3600)),

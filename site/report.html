@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="全球涨幅榜每日简报：市场温度、跨市场主题、建议关注名单、今日变化与风险提示，规则自动生成">
+<title>每日简报</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#15171b;--ink2:#41464f;--mute:#8b919b;--line:#eceef1;--up:#e0352b;--upbg:#fdecea;--down:#139a4a;--downbg:#e7f6ed;--acc:#2a5bd7;--accbg:#eaf0fd;--chip:#f2f3f6;--warn:#b85c00;--warnbg:#fff1e0}
+@media (prefers-color-scheme:dark){:root{--bg:#0d0f13;--card:#161920;--ink:#eceef1;--ink2:#c3c8d0;--mute:#868d98;--line:#242832;--up:#ff5d52;--upbg:#3a1a19;--down:#38c978;--downbg:#14301f;--acc:#7397ff;--accbg:#1c2540;--chip:#20242d;--warn:#f0a050;--warnbg:#3a2a14}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:980px;margin:0 auto;padding:16px 20px 32px}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:19px;margin:0}
+.top a.back{font-size:12.5px;color:var(--acc);text-decoration:none}
+.top select{margin-left:auto;font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.sub{color:var(--mute);font-size:12px;margin-top:2px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:12px}
+h2{font-size:15px;margin:0 0 8px}
+h2 small{font-weight:400;color:var(--mute);font-size:11.5px;margin-left:6px}
+.head li{margin:3px 0}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 6px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-weight:500;color:var(--mute);font-size:12px;border-top:0}
+td:first-child,th:first-child{text-align:left}
+.tw{overflow-x:auto}
+.pill{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:5px;line-height:19px}
+.p-s{background:var(--upbg);color:var(--up)}.p-m{background:var(--chip);color:var(--ink2)}.p-w{background:var(--downbg);color:var(--down)}
+.u{color:var(--up)}.d{color:var(--down)}.m{color:var(--mute)}
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.th{border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.th b{font-size:14px}
+.th .mk{font-size:12px;color:var(--ink2);margin:3px 0}
+.th .ex{font-size:11.5px;color:var(--mute)}
+.w{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.w:first-of-type{border-top:0}
+.rk{width:22px;height:22px;border-radius:6px;background:var(--acc);color:#fff;font-size:11.5px;font-weight:700;display:grid;place-items:center}
+.nm{font-weight:650;font-size:14px;text-decoration:none}.nm:hover{color:var(--acc)}
+.meta{color:var(--mute);font-size:11.5px;margin-left:6px}
+.biz{color:var(--ink2);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.why{font-size:12px;color:var(--ink2);margin-top:3px}
+.why span{display:inline-block;margin:1px 6px 1px 0}
+.why .ok::before{content:"✓ ";color:var(--acc)}
+.why .wn{color:var(--warn)}.why .wn::before{content:"⚠ "}
+.rt{font-weight:750;font-size:16px;color:var(--up);text-align:right;white-space:nowrap}
+.sc{font-size:11px;color:var(--mute);text-align:right}
+.bar{height:4px;border-radius:2px;background:var(--chip);margin-top:4px;width:70px;margin-left:auto}
+.bar i{display:block;height:4px;border-radius:2px;background:var(--acc)}
+.chg{font-size:12.5px;padding:5px 0;border-top:1px solid var(--line)}
+.chg:first-of-type{border-top:0}
+.chg b{display:inline-block;min-width:92px}
+.risk{display:flex;flex-wrap:wrap;gap:6px}
+.risk a{font-size:12px;padding:2px 8px;border-radius:6px;background:var(--warnbg);color:var(--warn);text-decoration:none}
+.note{font-size:11.5px;color:var(--mute);margin-top:14px;line-height:1.7}
+.empty{color:var(--mute);font-size:12.5px}
+@media (max-width:640px){.wrap{padding:12px 12px 24px}section{padding:12px}.top select{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><h1>📋 每日简报</h1><a class="back" href="./">← 返回涨幅榜</a><select id="date" title="查看历史简报"></select></div>
+  <div class="sub" id="sub">加载中…</div>
+  <div id="out"></div>
+  <div class="note">本简报每小时由固定规则自动生成（每天保留最后一版），依据：当天 7 个市场的涨幅榜（市值≥10亿美元）、全市场相对强度与宽度、每日快照、以及过去约 4 年的回测。<br><b>关注名单的打分</b>：回测显示该市场此类榜单显著跑赢 +2、显著跑输 −3；三周期共振 +1.5、贴近新高 +1.5、新晋强势 +2、新进榜 +0.5、连续在榜≥5天 +0.5、同时在多个周期榜 +0.5/个、营收同比≥20% +1、净利同比≥50% +1、属于跨市场主题 +1；过热 −2、仅短期暴涨 −2、低流动性 −3、高点回落 −1、亏损 −0.5。得分≥3 且所在市场回测不为显著跑输才入选，每个市场最多 3 只。<br>⚠️ 这是基于历史规律的自动筛选，不是投资建议；回测里多数信号胜率低于 50%，收益靠少数大涨股，务必分散并自行核实。</div>
+</div>
+<script>
+const N={us:"美股",crypto:"加密",jp:"日股",cn:"A股",hk:"港股",kr:"韩股",tw:"台股"};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pct=v=>v==null?"—":(v>=0?"+":"")+(Math.abs(v)>=1000?v.toFixed(0):v.toFixed(1))+"%";
+const dl=v=>v==null?'<span class="m">—</span>':`<span class="${v>0?"u":v<0?"d":"m"}">${v>0?"↑":v<0?"↓":""}${Math.abs(v).toFixed(1)}</span>`;
+const tv=s=>"https://www.tradingview.com/chart/?symbol="+encodeURIComponent(s);
+const usd=v=>v==null?"":v>=1e12?(v/1e12).toFixed(1)+"万亿$":(v/1e8).toFixed(v>=1e10?0:1)+"亿$";
+function render(r){
+ $("#sub").textContent=`${r.date} · 生成于 ${r.generated}（北京时间）· 已积累 ${r.history_days} 天快照`;
+ let h=`<section><h2>今日要点</h2><ul class="head">${r.headline.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></section>`;
+ h+=`<section><h2>🌡️ 市场温度<small>90 天上涨占比的变化：较昨天 / 较 7 天前</small></h2><div class="tw"><table><tr><th>市场</th><th>状态</th><th>90天上涨</th><th>较昨天</th><th>较7天</th><th>近新高</th><th>20日线上</th><th>涨幅榜历史表现(90天榜·后60天)</th></tr>`+
+  r.markets.map(m=>{const c=m.regime=="强势"||m.regime=="中性偏强"?"p-s":m.regime=="弱势"?"p-w":"p-m";const b=m.bt;
+   return`<tr><td>${esc(m.name)}</td><td><span class="pill ${c}">${esc(m.regime)}</span>${m.short?` <span class="m" style="font-size:11.5px">${esc(m.short)}</span>`:""}</td><td>${m.up90}%</td><td>${dl(m.d1)}</td><td>${dl(m.d7)}</td><td>${m.near_high}%</td><td>${m.above20}%</td><td>${b?`<span class="${b.sig>0?"u":b.sig<0?"d":"m"}">${b.sig>0?"显著跑赢":b.sig<0?"显著跑输":"不显著"} ${pct(b.mean)}</span>`:"—"}</td></tr>`}).join("")+`</table></div></section>`;
+ h+=`<section><h2>⭐ 建议关注<small>多维打分，点名称看 K 线</small></h2>`+(r.watch.length?r.watch.map((w,i)=>`<div class="w"><div class="rk">${i+1}</div>
+  <div style="min-width:0"><a class="nm" href="${tv(w.symbol)}" target="_blank">${esc(w.name)}</a><span class="meta">${N[w.m]} · ${esc(w.code)}${w.ind?" · "+esc(w.ind):""}${w.rs?" · RS"+w.rs:""}${w.cap?" · "+usd(w.cap):""}</span>
+  ${w.biz?`<div class="biz" title="${esc(w.biz)}">${esc(w.biz)}</div>`:""}
+  <div class="why">${w.why.map(x=>`<span class="ok">${esc(x)}</span>`).join("")}${w.warn.map(x=>`<span class="wn">${esc(x)}</span>`).join("")}</div></div>
+  <div><div class="rt">${pct(w.ret)}</div><div class="sc">${w.days}天榜第${w.rank} · ${w.score}分</div><div class="bar"><i style="width:${Math.min(100,w.score*10)}%"></i></div></div></div>`).join(""):`<div class="empty">今天没有达到门槛的标的</div>`)+`</section>`;
+ h+=`<section><h2>🌐 跨市场主题<small>同一行业在 ≥2 个市场里，RS≥90 的强势股占比 ≥20%（全市场平均约 10%）</small></h2>`+(r.themes.length?`<div class="themes">`+r.themes.map(t=>`<div class="th"><b>${esc(t.name)}</b> <span class="m" style="font-size:11.5px">${t.markets.length} 个市场</span>
+  <div class="mk">${t.markets.map(x=>`${N[x.m]} ${x.share}%${x.prev7!=null?`<span class="${x.share>x.prev7?"u":x.share<x.prev7?"d":"m"}">（7天前${x.prev7}%）</span>`:""}`).join(" · ")}</div>
+  ${t.examples.length?`<div class="ex">榜上代表：${t.examples.map(e=>`<a href="${tv(e.symbol)}" target="_blank">${esc(e.name.length>14?e.name.slice(0,14)+"…":e.name)}</a>（${N[e.m]} ${pct(e.ret)}）`).join("、")}</div>`:""}</div>`).join("")+`</div>`:`<div class="empty">今天没有跨市场共同走强的行业</div>`)+`</section>`;
+ h+=`<section><h2>🔄 今日变化<small>90 / 180 天榜（市值≥10亿美元）较上一份快照</small></h2>`+(r.changes.length?r.changes.map(c=>`<div class="chg"><b>${N[c.m]} ${c.days}天榜</b>${c.new.length?` 🆕 `+c.new.map(x=>`<a href="${tv(x.symbol)}" target="_blank">${esc(x.name)}</a>（第${x.rank}，${pct(x.ret)}）`).join("、"):""}${c.out.length?` <span class="m">📉 跌出：${c.out.map(x=>`${esc(x.name)}（${x.prev}→${x.now||"榜外"}）`).join("、")}</span>`:""}</div>`).join(""):`<div class="empty">快照积累中，明天起显示</div>`)+`</section>`;
+ h+=`<section><h2>⚠️ 风险提示<small>榜上带「过热 / 仅短期暴涨 / 低流动性」的标的，追高需谨慎</small></h2>`+(r.risks.length?`<div class="risk">${r.risks.map(x=>`<a href="${tv(x.symbol)}" target="_blank" title="${esc(x.warn.join("、"))}">${N[x.m]} · ${esc(x.name.length>14?x.name.slice(0,14)+"…":x.name)} ${pct(x.ret)}</a>`).join("")}</div>`:`<div class="empty">无</div>`)+`</section>`;
+ $("#out").innerHTML=h}
+async function load(d){try{const r=await fetch((d?`data/reports/${d}.json`:"data/report.json")+"?v="+Date.now(),{cache:"no-store"});render(await r.json())}catch(e){$("#sub").textContent="简报加载失败，请稍后再试"}}
+(async()=>{try{const ds=await (await fetch("data/reports/index.json?v="+Date.now(),{cache:"no-store"})).json();$("#date").innerHTML=ds.map((d,i)=>`<option value="${i?d:""}">${d}${i?"":"（最新）"}</option>`).join("")}catch(e){$("#date").style.display="none"}
+ $("#date").onchange=e=>load(e.target.value);load("")})();
+</script>
+</body>
+</html>
