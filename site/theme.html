@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>动量罗盘 · 主题热力</title>
+<meta name="description" content="行业 × 市场热力图：7 个市场里各行业强势股（全市场 RS≥90）的占比，以及跨市场共同走强的主题">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="common.css">
+<style>
+.hm{overflow-x:auto}
+.hm-grid{display:grid;gap:3px;font-size:12px;min-width:640px}
+.hm-h{color:var(--t3);font-size:12px;text-align:center;padding-bottom:4px;font-weight:500}
+.hm-row{color:var(--t2);display:flex;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:8px}
+.hm-c{height:32px;border-radius:5px;display:grid;place-items:center;font-weight:600;font-size:12px;cursor:default}
+.hm-c.na{outline:1px dashed var(--line);color:var(--t3);font-weight:400}
+.hm-leg{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--t3);margin-top:12px;flex-wrap:wrap}
+.hm-leg .grad{height:8px;width:160px;border-radius:4px}
+.tools{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:2px}
+.seg button{border:0;background:none;padding:5px 10px;border-radius:6px;color:var(--t2);cursor:pointer;font-size:12.5px}
+.seg button.on{background:var(--s3);color:var(--t1);font-weight:600}
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:14px}
+.th{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.th-h{display:flex;align-items:baseline;gap:8px}
+.th-h b{font-size:15px}
+.mrow{display:grid;grid-template-columns:42px 1fr 46px;gap:8px;align-items:center;font-size:12.5px;margin-top:6px}
+.mrow small{color:var(--t3);font-size:11px}
+.ex{font-size:12px;color:var(--t3);margin-top:10px;line-height:1.7}
+.ex a{color:var(--t2)}.ex a:hover{color:var(--acc2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="page-h"><h1>主题热力</h1><span>每格 = 该市场里这个行业的股票中，全市场相对强度 RS≥90 的占比（%）。全市场平均约 10%，颜色越深，资金越集中。</span></div>
+  <div class="tools"><span style="font-size:12.5px;color:var(--t3)">显示</span><div class="seg" id="nrows"><button data-v="12">前 12 个行业</button><button data-v="20" class="on">前 20 个</button><button data-v="40">前 40 个</button></div><span style="font-size:12.5px;color:var(--t3)">排序：在多少个市场强势占比 ≥15%，其次按总占比</span></div>
+  <div class="card hm" id="heat">加载中…</div>
+  <div class="page-h" style="margin-top:28px"><h1 style="font-size:17px">跨市场主题</h1><span>同一行业在 ≥2 个市场强势股占比 ≥20%；括号内为 7 天前的占比</span></div>
+  <div class="themes" id="themes"></div>
+  <div class="foot">数据来源：全市场相对强度由每小时更新的全市场行情计算（市值 ≥1 亿美元的普通股），行业分类采用统一的全球行业口径。仅供参考，不构成投资建议。</div>
+</div>
+<script src="common.js"></script>
+<script>
+mcNav("theme.html");
+const M=["us","jp","cn","hk","kr","tw"];
+let R=null,N=20;
+const RAMP_L=["#cce3fd","#9dc8f7","#6aabf1","#338ced","#2370cd","#1757ac","#0e3d7e"];
+const RAMP_D=["#16304f","#1b4475","#1f5799","#2370cd","#338ced","#6aabf1","#9dc8f7"];
+const dark=()=>document.documentElement.dataset.theme==="dark";
+function col(v){const r=dark()?RAMP_D:RAMP_L,i=Math.max(0,Math.min(r.length-1,Math.floor(v/0.6*r.length)));return[r[i],dark()?(i>=5?"#0a0d12":"#e9edf2"):(i>=3?"#fff":"#12151a")]}
+function heat(){if(!R||!R.heat){document.getElementById("heat").textContent="暂无数据";return}
+ const ms=M.filter(m=>R.heat[m]&&Object.keys(R.heat[m]).length),agg={};
+ ms.forEach(m=>Object.entries(R.heat[m]).forEach(([k,[h,s]])=>{(agg[k]=agg[k]||{})[m]=[h,s]}));
+ const rows=Object.keys(agg).filter(k=>!["杂项商业服务","杂项制造业","加密货币"].includes(k)).sort((a,b)=>{const f=k=>Object.values(agg[k]).filter(([h,s])=>h/s>=0.15).length,g=k=>Object.values(agg[k]).reduce((x,[h,s])=>x+h/s,0);return f(b)-f(a)||g(b)-g(a)}).slice(0,N);
+ let h=`<div class="hm-grid" style="grid-template-columns:minmax(110px,1.4fr) repeat(${ms.length},minmax(56px,1fr))"><div></div>${ms.map(m=>`<div class="hm-h">${MN[m]}</div>`).join("")}`;
+ rows.forEach(k=>{h+=`<div class="hm-row" title="${mcEsc(k)}">${mcEsc(k)}</div>`;ms.forEach(m=>{const c=agg[k][m];if(!c){h+=`<div class="hm-c na">–</div>`;return}const s=c[0]/c[1],[bg,fg]=col(s);
+  h+=`<div class="hm-c n" style="background:${bg};color:${fg}" data-tip="${mcEsc(`<b>${k} · ${MN[m]}</b>${c[1]} 只中 ${c[0]} 只 RS≥90<br>强势占比 ${Math.round(s*100)}%（全市场平均约 10%）`)}">${Math.round(s*100)}</div>`})});
+ h+=`</div><div class="hm-leg">强势股占比 <span>0%</span><span class="grad" style="background:linear-gradient(90deg,${(dark()?RAMP_D:RAMP_L).join(",")})"></span><span>60%+</span><span style="margin-left:auto">虚线 = 该市场此行业不足 8 只股票</span></div>`;
+ document.getElementById("heat").innerHTML=h}
+function themes(){const el=document.getElementById("themes");if(!R||!R.themes||!R.themes.length){el.innerHTML='<div class="card">今天没有跨市场共同走强的行业</div>';return}
+ el.innerHTML=R.themes.map(t=>`<div class="th"><div class="th-h"><b>${mcEsc(t.name)}</b><span class="pill p-s">${t.markets.length} 个市场</span></div>
+  ${t.markets.map(x=>`<div class="mrow"><span>${MN[x.m]}</span><div class="track"><i style="width:${Math.min(100,x.share/60*100)}%"></i></div><span class="n" style="text-align:right">${x.share}%${x.prev7!=null?`<br><small class="${x.share>x.prev7?"up":x.share<x.prev7?"dn":""}">(${x.prev7}%)</small>`:""}</span></div>`).join("")}
+  ${t.examples.length?`<div class="ex">榜上代表：${t.examples.map(e=>`<a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(e.symbol)}" target="_blank">${mcEsc(e.name.length>16?e.name.slice(0,16)+"…":e.name)}</a>（${MN[e.m]} ${mcPct(e.ret)}）`).join("、")}</div>`:""}</div>`).join("")}
+document.querySelectorAll("#nrows button").forEach(b=>b.onclick=()=>{N=+b.dataset.v;document.querySelectorAll("#nrows button").forEach(x=>x.classList.toggle("on",x===b));heat()});
+window.onTheme=heat;
+fetch("data/report.json?v="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(r=>{R=r;heat();themes()}).catch(()=>{document.getElementById("heat").textContent="数据加载失败，请刷新再试"});
+</script>
+</body>
+</html>

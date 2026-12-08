@@ -79,6 +79,20 @@ if os.path.exists(rb):
     import shutil
     shutil.copy(rb, os.path.join(OUT, "rankbt.json"))
 
+# 选股表用的整表数据：每档市值一个文件，含 7 个市场 × 4 个周期
+KEEP = ["symbol", "code", "name", "ret", "price", "ccy", "biz", "tags", "sigtags", "sig", "fin", "cap_usd", "vol_usd",
+        "news", "periods", "spark", "base_date", "base_price", "approx"]
+for ck in CAPS:
+    tbl = {"lists": {}}
+    for (m, d, c), res in results.items():
+        if c != ck:
+            continue
+        tbl["lists"]["%s_%d" % (m, d)] = {"universe": res["universe"], "updated": res["updated"],
+                                          "items": [{k: i.get(k) for k in KEEP if i.get(k) is not None} for i in res["items"]]}
+    if tbl["lists"]:
+        with open(os.path.join(OUT, "table_%s.json" % ck), "w", encoding="utf-8") as f:
+            json.dump(tbl, f, ensure_ascii=False, separators=(",", ":"))
+
 # 每日简报（固定规则自动生成）
 try:
     btj = json.load(open(bt, encoding="utf-8")) if os.path.exists(bt) else {}

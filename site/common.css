@@ -1,0 +1,61 @@
+/* 动量罗盘 · 子页面共用样式（选股表首页的样式内联在 index.html） */
+:root{
+  --bg:#f4f5f7;--s1:#fff;--s2:#f7f8fa;--s3:#eef0f4;--line:#e5e8ed;--line2:#eff1f4;
+  --t1:#11151b;--t2:#454e5b;--t3:#8790a0;
+  --acc:#2563eb;--acc2:#1d4fd0;--acc-soft:#e9f0ff;
+  --up:#e23b3b;--up-rgb:226,59,59;--down:#0e9a57;--down-rgb:14,154,87;
+  --warn:#b86e00;--warn-soft:#fff3df;--gold:#c88a12;
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --bg:#090c10;--s1:#0f1318;--s2:#141920;--s3:#1a2029;--line:#1f2630;--line2:#171c24;
+  --t1:#e8ecf1;--t2:#a3acb9;--t3:#687384;
+  --acc:#4d8eff;--acc2:#8db4ff;--acc-soft:#142340;
+  --up:#ff5b5b;--up-rgb:255,91,91;--down:#25c57d;--down-rgb:37,197,125;
+  --warn:#f2a53a;--warn-soft:#2b2110;--gold:#e3b046;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--t1);font:13.5px/1.6 "Inter",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+.n{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit}
+svg.i{width:15px;height:15px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.up{color:var(--up)}.dn{color:var(--down)}.mu{color:var(--t3)}
+
+.nav{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nav-in{max-width:1560px;margin:0 auto;height:54px;padding:0 20px;display:flex;align-items:center;gap:22px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:16px;letter-spacing:.4px;white-space:nowrap}
+.brand small{display:block;font-size:10px;font-weight:500;color:var(--t3);letter-spacing:1.6px;margin-top:-3px}
+.navlinks{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+.navlinks::-webkit-scrollbar{display:none}
+.navlinks a{padding:6px 11px;border-radius:7px;color:var(--t2);font-weight:500;white-space:nowrap}
+.navlinks a:hover{color:var(--t1)}
+.navlinks a.on{color:var(--t1);background:var(--s2);outline:1px solid var(--line)}
+.nav-r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.live{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--t3);white-space:nowrap}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--down);box-shadow:0 0 0 3px rgba(var(--down-rgb),.22)}
+.ib{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--s1);display:grid;place-items:center;cursor:pointer;color:var(--t2)}
+
+.wrap{max-width:1200px;margin:0 auto;padding:20px 20px 60px}
+.page-h{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.page-h h1{font-size:20px;margin:0;font-weight:750}
+.page-h span{color:var(--t3);font-size:12.5px}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:14px}
+.card h2{font-size:15px;margin:0 0 10px;font-weight:700}
+.card h2 small{font-weight:400;color:var(--t3);font-size:12px;margin-left:6px}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.p-s{color:var(--up);background:rgba(var(--up-rgb),.12)}.p-m{color:var(--t2);background:var(--s3)}.p-w{color:var(--down);background:rgba(var(--down-rgb),.12)}
+.chip{font-size:11.5px;padding:1px 7px;border-radius:5px;background:var(--s2);outline:1px solid var(--line);color:var(--t2);white-space:nowrap}
+.track{height:6px;border-radius:3px;background:var(--s3);position:relative;overflow:hidden}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--acc)}
+.vtip{position:fixed;pointer-events:none;background:var(--s1);border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.25);border-radius:9px;padding:8px 10px;font-size:12px;z-index:60;opacity:0;transition:opacity .08s;max-width:280px;line-height:1.55}
+.vtip b{display:block;margin-bottom:2px}
+.foot{margin-top:20px;font-size:11.5px;color:var(--t3);line-height:1.8}
+@media (max-width:720px){
+  .nav-in{padding:0 12px;gap:10px;height:50px}.live{display:none}
+  .brand>div{display:none}
+  .wrap{padding:14px 12px 40px}
+  .card{padding:12px}
+}

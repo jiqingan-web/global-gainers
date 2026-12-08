@@ -1,15 +1,18 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="全球涨幅榜每日简报：市场温度、跨市场主题、建议关注名单、今日变化与风险提示，规则自动生成">
-<title>每日简报</title>
+<title>动量罗盘 · 每日简报</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="common.css">
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--ink:#15171b;--ink2:#41464f;--mute:#8b919b;--line:#eceef1;--up:#e0352b;--upbg:#fdecea;--down:#139a4a;--downbg:#e7f6ed;--acc:#2a5bd7;--accbg:#eaf0fd;--chip:#f2f3f6;--warn:#b85c00;--warnbg:#fff1e0}
-@media (prefers-color-scheme:dark){:root{--bg:#0d0f13;--card:#161920;--ink:#eceef1;--ink2:#c3c8d0;--mute:#868d98;--line:#242832;--up:#ff5d52;--upbg:#3a1a19;--down:#38c978;--downbg:#14301f;--acc:#7397ff;--accbg:#1c2540;--chip:#20242d;--warn:#f0a050;--warnbg:#3a2a14}}
+:root{--bg:#f4f5f7;--card:#fff;--ink:#11151b;--ink2:#454e5b;--mute:#8790a0;--line:#e5e8ed;--up:#e23b3b;--upbg:#fdecec;--down:#0e9a57;--downbg:#e6f5ec;--acc:#2563eb;--accbg:#e9f0ff;--chip:#eef0f4;--warn:#b86e00;--warnbg:#fff3df}
+:root[data-theme="dark"]{--bg:#090c10;--card:#0f1318;--ink:#e8ecf1;--ink2:#a3acb9;--mute:#687384;--line:#1f2630;--up:#ff5b5b;--upbg:#2a1416;--down:#25c57d;--downbg:#0f2a1d;--acc:#4d8eff;--accbg:#142340;--chip:#1a2029;--warn:#f2a53a;--warnbg:#2b2110}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.6 "Inter",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
 a{color:inherit}
 .wrap{max-width:980px;margin:0 auto;padding:16px 20px 32px}
 .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -60,12 +63,14 @@ td:first-child,th:first-child{text-align:left}
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><h1>📋 每日简报</h1><a class="back" href="./">← 返回涨幅榜</a><select id="date" title="查看历史简报"></select></div>
+  <div class="top"><h1>每日简报</h1><select id="date" title="查看历史简报"></select></div>
   <div class="sub" id="sub">加载中…</div>
   <div id="out"></div>
   <div class="note">本简报每小时由固定规则自动生成（每天保留最后一版），依据：当天 7 个市场的涨幅榜（市值≥10亿美元）、全市场相对强度与宽度、每日快照、以及过去约 4 年的回测。<br><b>关注名单的打分</b>：回测显示该市场此类榜单显著跑赢 +2、显著跑输 −3；三周期共振 +1.5、贴近新高 +1.5、新晋强势 +2、新进榜 +0.5、连续在榜≥5天 +0.5、同时在多个周期榜 +0.5/个、营收同比≥20% +1、净利同比≥50% +1、属于跨市场主题 +1；过热 −2、仅短期暴涨 −2、低流动性 −3、高点回落 −1、亏损 −0.5。得分≥3 且所在市场回测不为显著跑输才入选，每个市场最多 3 只。<br>⚠️ 这是基于历史规律的自动筛选，不是投资建议；回测里多数信号胜率低于 50%，收益靠少数大涨股，务必分散并自行核实。</div>
 </div>
+<script src="common.js"></script>
 <script>
+mcNav("report.html");
 const N={us:"美股",crypto:"加密",jp:"日股",cn:"A股",hk:"港股",kr:"韩股",tw:"台股"};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));

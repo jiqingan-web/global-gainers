@@ -191,5 +191,6 @@ def build_report(results, scans, history, bt, today):
                                            "new": [{"name": i["name"], "symbol": i["symbol"], "rank": now.index(i["symbol"]) + 1,
                                                     "ret": round(i["ret"], 1)} for i in new],
                                            "out": [{"name": x["name"], "symbol": x["symbol"], "prev": x["prev"], "now": x["now"]} for x in out]})
+    rep["heat"] = {m: (scans.get(m) or {}).get("ind_all", {}) for m in ORDER}     # 主题热力图用
     rep["history_days"] = len(history)
     return rep

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>动量罗盘 · 方法说明</title>
+<meta name="description" content="动量罗盘的数据来源、指标定义、状态与评分规则、回测方法和局限">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="common.css">
+<style>
+.doc{max-width:860px}
+.doc h2{font-size:16px;margin:0 0 8px}
+.doc p,.doc li{color:var(--t2);font-size:13.5px;line-height:1.85}
+.doc ul{padding-left:20px;margin:6px 0}
+.doc table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}
+.doc td,.doc th{border-top:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top;color:var(--t2)}
+.doc th{color:var(--t3);font-weight:500;border-top:0}
+.doc td:first-child{white-space:nowrap;color:var(--t1);font-weight:600}
+.warn{color:var(--warn)}
+</style>
+</head>
+<body>
+<div class="wrap doc">
+  <div class="page-h"><h1>方法说明</h1><span>所有结论都由固定规则自动生成，口径每天一致</span></div>
+
+  <div class="card"><h2>覆盖范围与更新</h2>
+  <ul><li>市场：美股（纽交所、纳斯达克、美国证交所）、加密货币、日股（东证）、A 股（沪深北）、港股、韩股、台股（上市、上柜）。</li>
+  <li>股票只统计普通股，可按市值下限筛选（1 亿 / 10 亿 / 50 亿 / 100 亿美元）。加密货币固定门槛：市值 ≥3 亿美元、24 小时成交额 ≥1000 万美元，并剔除稳定币、包装币、质押衍生币和代币化资产。</li>
+  <li>行情每小时重新计算；每日快照用于「较昨日」「新上榜」「连续在榜」；回测每周日重跑。</li></ul></div>
+
+  <div class="card"><h2>核心指标</h2><table>
+  <tr><th>指标</th><th>定义</th></tr>
+  <tr><td>N 天涨幅</td><td>最新价 ÷ N 个自然日前的收盘价 − 1，用复权日线精确计算；上市不足 N 天的不计入。拿不到可靠日线时用约数（标「≈」），不参与评分。</td></tr>
+  <tr><td>RS 相对强度</td><td>该标的在本市场（市值 ≥1 亿美元）的强度百分位，1–99。由 30 天 20%、90 天 40%、180 天 20%、1 年 20% 的涨幅百分位加权后再取百分位。</td></tr>
+  <tr><td>距高点</td><td>现价相对过去一年最高收盘价的距离。</td></tr>
+  <tr><td>市场温度</td><td>全市场 90 天上涨的股票占比、贴近 52 周新高的占比、站上 20 日均线的占比。</td></tr>
+  <tr><td>主题热力</td><td>某行业中 RS≥90 的股票占比（全市场平均约 10%）。同一行业在 ≥2 个市场占比 ≥20% 即为「跨市场主题」。</td></tr></table></div>
+
+  <div class="card"><h2>状态判定</h2><table>
+  <tr><th>状态</th><th>规则（按顺序判断）</th></tr>
+  <tr><td>不追高</td><td>过热（高出 20 日均线 60% 以上或近 5 天单日涨超 50%）、仅短期暴涨（1 个月涨幅全市场前 5% 但 180 天在后半段）、或低流动性（日均成交额 &lt;100 万美元）。</td></tr>
+  <tr><td>趋势转弱</td><td>已从 52 周高点回落 25% 以上。</td></tr>
+  <tr><td>强势突破</td><td>距 52 周高点 ≤5%，且三周期共振（30/90/180 天都在全市场前 20%）或 RS≥95。</td></tr>
+  <tr><td>强势回调</td><td>RS≥90，且从高点回落 5–15%。</td></tr>
+  <tr><td>跟踪观察</td><td>其他在榜标的。</td></tr></table></div>
+
+  <div class="card"><h2>综合评分（0–10）</h2>
+  <p>加分：所在市场此周期榜单历史上显著跑赢 +2（不显著但为正 +0.5）；三周期共振 +1.5；贴近新高 +1.5；新晋强势 +2；新上榜 +0.5；连续在榜 ≥5 天 +0.5；同时出现在多个周期榜，每多一个 +0.5；最新季度营收同比 ≥20% +1；净利同比 ≥50% 且盈利 +1；属于跨市场主题 +1。</p>
+  <p>减分：所在市场榜单历史上显著跑输 −3；过热 −2；仅短期暴涨 −2；低流动性 −3；高点回落 −1；仍在亏损 −0.5。</p></div>
+
+  <div class="card"><h2>历史回测</h2>
+  <ul><li>每个市场按市值分层抽样约 500 只（加密约 40 个），用约 4 年的复权日线，每周模拟一次「当时的榜单前十和信号」，次日收盘买入。</li>
+  <li>统计之后 20 / 60 个交易日相对全池等权平均的超额收益、中位数、胜率；按调仓日整块重抽样计算 95% 置信区间，区间不含 0 才标「显著」。</li>
+  <li>已扣交易成本（各市场 0.1%–0.4%），A 股、台股次日涨停买不进的剔除；剔除单日 +150% / −75% 的疑似错误价格序列，未来收益按 1% / 99% 截尾。</li>
+  <li>选股表里的「历史胜算」= 同市场、同周期、同类信号之后 60 个交易日的回测结果。</li></ul></div>
+
+  <div class="card"><h2 class="warn">局限与风险提示</h2>
+  <ul><li>回测样本只包含目前仍在交易的股票，存在幸存者偏差，真实效果可能更差。</li>
+  <li>多数信号的历史胜率低于 50%，平均收益主要来自少数大涨标的；历史规律未来可能失效。</li>
+  <li>研究显示 A 股、30 天榜的追涨历史上更常是反向信号；日股、韩股的动量效应不显著。</li>
+  <li>主营简介、新闻标题部分为机器翻译。</li>
+  <li>本站只提供数据与规则化信号，<b>不构成任何投资建议</b>，请自行核实公告与流动性，独立决策。</li></ul></div>
+</div>
+<script src="common.js"></script>
+<script>mcNav("method.html")</script>
+</body>
+</html>
