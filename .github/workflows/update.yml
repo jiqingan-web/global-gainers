@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "7 * * * *"      # 每小时第 7 分钟
   workflow_dispatch:
+    inputs:
+      push:
+        description: "强制推送一次微信简报"
+        type: boolean
+        default: false
   push:
     branches: [main]
 permissions:
@@ -41,6 +46,11 @@ jobs:
           path: history
       - name: 计算最新榜单
         run: python build.py
+      - name: 推送每日简报到微信（每天一次）
+        env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          FORCE_PUSH: ${{ inputs.push }}
+        run: python push.py
       - name: 保存今天的快照到 history 分支
         run: |
           cd history
