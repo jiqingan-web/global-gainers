@@ -41,7 +41,12 @@ for m in markets:
                     raise RuntimeError("空结果")
                 with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
                     json.dump(res, f, ensure_ascii=False, separators=(",", ":"))
-                snap.setdefault(m, {"rs": {}, "top": {}})["top"][res["key"]] = [i["symbol"] for i in res["items"]]
+                sm = snap.setdefault(m, {"rs": {}, "top": {}, "top30": {}})
+                sm["top"][res["key"]] = [i["symbol"] for i in res["items"]]
+                sm["top30"][res["key"]] = [i["symbol"] for i in res["items"]] + [x["symbol"] for x in res.get("next", [])]
+                nm = sm.setdefault("names", {})
+                for x in res["items"] + res.get("next", []):
+                    nm[x["symbol"]] = x.get("name")
                 results[(m, d, ck)] = res
                 ok += 1
                 print("ok  ", name, len(res["items"]), "%.0fs" % (time.time() - t0), flush=True)
@@ -88,7 +93,8 @@ for ck in CAPS:
         if c != ck:
             continue
         tbl["lists"]["%s_%d" % (m, d)] = {"universe": res["universe"], "updated": res["updated"],
-                                          "items": [{k: i.get(k) for k in KEEP if i.get(k) is not None} for i in res["items"]]}
+                                          "items": [{k: i.get(k) for k in KEEP if i.get(k) is not None} for i in res["items"]],
+                                          "next": res.get("next", [])}
     if tbl["lists"]:
         with open(os.path.join(OUT, "table_%s.json" % ck), "w", encoding="utf-8") as f:
             json.dump(tbl, f, ensure_ascii=False, separators=(",", ":"))

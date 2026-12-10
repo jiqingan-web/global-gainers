@@ -1,68 +1,197 @@
 #!/usr/bin/env python3
-"""每天把简报推送到微信（PushPlus）。在 GitHub Actions 里每次更新后运行：
-北京时间 8 点后、当天还没推过才推；FORCE_PUSH=1 时强制推一次。推送码来自环境变量 PUSHPLUS_TOKEN（仓库 Secrets）。"""
-import json, os, sys, urllib.request
+"""微信推送（PushPlus），在 GitHub Actions 每次更新后运行，北京时间 8 点后每天只检查一次：
+- 平日：只在长周期榜（90/120/180 天，市值≥10亿美元）有变化时推送——新进前十、跌出前十、前十内名次大变、逼近前十；
+  没有变化就不推。
+- 周一：推送周报（与 7 天前比），不管有没有变化都推。
+FORCE_PUSH=1 时立刻按当天规则推一次（没有变化也推）。推送码来自环境变量 PUSHPLUS_TOKEN（仓库 Secrets）。"""
+import glob, json, os, urllib.request
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SITE = "https://jiqingan-web.github.io/global-gainers/"
 STATE = os.path.join(ROOT, "history", "push_last.txt")
+SNAP = os.path.join(ROOT, "history", "snap")
+DATA = os.path.join(ROOT, "site", "data")
+ORDER = ["us", "jp", "kr", "tw", "hk", "cn", "crypto"]
 MN = {"us": "美股", "crypto": "加密", "jp": "日股", "cn": "A股", "hk": "港股", "kr": "韩股", "tw": "台股"}
+PERIODS = (90, 120, 180)
+CAP = "1e9"
+UP, DN, MU, ACC, WARN = "#e23b3b", "#0e9a57", "#8790a0", "#2563eb", "#b86e00"
 
 
 def esc(s):
     return str(s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def pct(v, d=1):
-    return "—" if v is None else ("+" if v >= 0 else "") + ("%.0f" % v if abs(v) >= 1000 else ("%." + str(d) + "f") % v) + "%"
+def pct(v):
+    return "—" if v is None else ("+" if v >= 0 else "") + ("%.0f" % v if abs(v) >= 100 else "%.1f" % v) + "%"
 
 
-def build_html(r):
-    up, dn, mu = "#e23b3b", "#0e9a57", "#8790a0"
-    h = ['<div style="font-family:-apple-system,PingFang SC,sans-serif;font-size:14px;line-height:1.6;color:#1a1d23">']
-    h.append('<div style="font-size:12px;color:%s">动量罗盘 · %s · 生成于 %s</div>' % (mu, r["date"], r["generated"][5:]))
-    h.append('<h3 style="margin:8px 0 6px">今日要点</h3><ul style="margin:0;padding-left:18px">')
-    h += ["<li>%s</li>" % esc(x) for x in r["headline"]]
-    h.append("</ul>")
-    # 市场温度
-    h.append('<h3 style="margin:14px 0 6px">市场温度 <span style="font-size:12px;color:%s;font-weight:400">90天上涨占比 · 较昨天</span></h3>' % mu)
-    h.append('<table style="border-collapse:collapse;width:100%;font-size:13px">')
-    for m in r["markets"]:
-        c = up if m["regime"] in ("强势", "中性偏强") else dn if m["regime"] == "弱势" else mu
-        d1 = m.get("d1")
-        dd = "" if d1 is None else '<span style="color:%s">%s%.1f</span>' % (up if d1 > 0 else dn if d1 < 0 else mu, "↑" if d1 > 0 else "↓" if d1 < 0 else "", abs(d1))
-        h.append('<tr><td style="padding:3px 0">%s</td><td style="color:%s">%s</td><td style="text-align:right">%s%%</td><td style="text-align:right;width:52px">%s</td></tr>'
-                 % (esc(m["name"]), c, esc(m["regime"] + ("·" + m["short"] if m.get("short") else "")), m["up90"], dd))
-    h.append("</table>")
-    # 关注
-    if r.get("watch"):
-        h.append('<h3 style="margin:14px 0 6px">建议关注 Top 5</h3>')
-        for i, w in enumerate(r["watch"][:5]):
-            h.append('<div style="padding:7px 0;border-top:1px solid #eee"><b>%d. %s</b> <span style="color:%s;font-size:12px">%s · %s</span> <b style="color:%s;float:right">%s</b>'
-                     % (i + 1, esc(w["name"]), mu, MN.get(w["m"], ""), esc(w.get("ind") or ""), up if w["ret"] >= 0 else dn, pct(w["ret"])))
-            if w.get("biz"):
-                h.append('<div style="font-size:12px;color:#555">%s</div>' % esc(w["biz"][:40]))
-            reasons = "；".join(w["why"][:3])
-            h.append('<div style="font-size:12px;color:#2563eb">✓ %s</div>' % esc(reasons))
-            if w.get("warn"):
-                h.append('<div style="font-size:12px;color:#b86e00">⚠ %s</div>' % esc("；".join(w["warn"][:2])))
-            h.append("</div>")
-    # 主题
-    if r.get("themes"):
-        h.append('<h3 style="margin:14px 0 6px">跨市场主题</h3>')
-        for t in r["themes"][:4]:
-            h.append('<div style="font-size:13px"><b>%s</b>：%s</div>' % (esc(t["name"]), "、".join("%s %d%%" % (MN.get(x["m"], ""), x["share"]) for x in t["markets"])))
-    # 新上榜
-    new = [(c["m"], x) for c in r.get("changes", []) if c["days"] == 90 for x in c["new"] if (x.get("ret") or 0) > 0]
-    if new:
-        new.sort(key=lambda z: -z[1]["ret"])
-        h.append('<h3 style="margin:14px 0 6px">今日新上榜（90天榜）</h3><div style="font-size:13px">')
-        h.append("、".join("%s %s <span style='color:%s'>%s</span>" % (MN.get(m, ""), esc(x["name"]), up, pct(x["ret"])) for m, x in new[:6]))
-        h.append("</div>")
-    h.append('<p style="margin-top:16px"><a href="%s" style="color:#2563eb">打开动量罗盘选股表 →</a>　<a href="%sreport.html" style="color:#2563eb">完整简报 →</a></p>' % (SITE, SITE))
-    h.append('<p style="font-size:11px;color:%s">规则自动生成，仅供参考，不构成投资建议。</p></div>' % mu)
-    return "".join(h)
+def load_snaps():
+    out = {}
+    for f in glob.glob(os.path.join(SNAP, "*.json")):
+        try:
+            out[os.path.basename(f)[:-5]] = json.load(open(f, encoding="utf-8"))
+        except Exception:
+            pass
+    return out
+
+
+def pick(snaps, today, back):
+    """返回日期 ≤ 今天-back 的最近一份快照（back=1 即上一份）。"""
+    lim = (datetime.strptime(today, "%Y-%m-%d") - timedelta(days=back)).strftime("%Y-%m-%d")
+    ds = sorted(d for d in snaps if d <= lim)
+    return (ds[-1], snaps[ds[-1]]) if ds else (None, None)
+
+
+def events(table, base, m):
+    """当前榜单 vs 某份快照：按股票汇总 90/120/180 天榜的进出与名次变化。"""
+    if not base or m not in base:
+        return None
+    ev, any_period = {}, False
+    names = dict((base[m].get("names") or {}))
+    for d in PERIODS:
+        L = table["lists"].get("%s_%d" % (m, d))
+        key = "%d_%d" % (d, int(float(CAP)))
+        prev10 = (base[m].get("top") or {}).get(key)
+        if not L or prev10 is None:
+            continue
+        any_period = True
+        prev30 = (base[m].get("top30") or {}).get(key) or prev10
+        has30 = bool((base[m].get("top30") or {}).get(key))
+        now = L["items"] + L.get("next", [])
+        syms = [x["symbol"] for x in now]
+        top10 = [x["symbol"] for x in L["items"]]
+        for x in now:
+            names[x["symbol"]] = x.get("name") or names.get(x["symbol"])
+        ret = {x["symbol"]: x.get("ret") for x in now}
+        pr = lambda s_: prev30.index(s_) + 1 if s_ in prev30 else None
+        nr = lambda s_: syms.index(s_) + 1 if s_ in syms else None
+        def add(s_, kind, p, n):
+            e = ev.setdefault(s_, {"ret": ret.get(s_), "items": []})
+            e["items"].append((d, kind, p, n))
+            if ret.get(s_) is not None:
+                e["ret"] = ret[s_]
+        for s_ in top10:
+            if s_ not in prev10:
+                p = pr(s_)
+                add(s_, "in" if (p is None or p > 15) else "edge_in", p if has30 or p is not None else None, nr(s_))
+            elif abs(pr(s_) - nr(s_)) >= 3:
+                add(s_, "move", pr(s_), nr(s_))
+        for s_ in prev10:
+            if s_ not in top10:
+                n = nr(s_)
+                add(s_, "out" if (n is None or n > 15) else "edge_out", pr(s_), n)
+        if has30:
+            for x in L.get("next", [])[:5]:
+                p = pr(x["symbol"])
+                if x["rank"] <= 15 and (p is None or p - x["rank"] >= 5):
+                    add(x["symbol"], "near", p, x["rank"])
+    if not any_period:
+        return None
+    for s_, e in ev.items():
+        e["name"] = names.get(s_) or s_.split(":")[-1]
+    return ev
+
+
+def _rk(v, none="30名外"):
+    return ("第%d" % v) if v else none
+
+
+def render_market(m, ev, wk=False):
+    """把一个市场的事件排成几行；返回 (html, 实质变化数)。"""
+    ins, outs, nears, moves, edges = [], [], [], [], []
+    for s_, e in ev.items():
+        kinds = {k for _, k, _, _ in e["items"]}
+        per = lambda k: [it for it in e["items"] if it[1] == k]
+        if "in" in kinds:
+            it = per("in")
+            ins.append('<span style="color:%s">🆕 %s</span> 闯入%s天榜（%s，此前%s）<span style="color:%s">%s</span>' % (
+                UP, esc(e["name"]), "/".join(str(x[0]) for x in it), "/".join(_rk(x[3]) for x in it),
+                "/".join(_rk(x[2], "30名外") for x in it), UP, pct(e["ret"])))
+        if "out" in kinds:
+            it = per("out")
+            outs.append('<span style="color:%s">📉 %s</span> 跌出%s天榜（%s→%s）' % (
+                DN, esc(e["name"]), "/".join(str(x[0]) for x in it), "/".join(_rk(x[2]) for x in it), "/".join(_rk(x[3]) for x in it)))
+        if "near" in kinds and not wk:
+            it = per("near")
+            nears.append('<span style="color:%s">🔜 %s</span> 逼近%s天榜（升至%s，此前%s）' % (
+                ACC, esc(e["name"]), "/".join(str(x[0]) for x in it), "/".join(_rk(x[3]) for x in it), "/".join(_rk(x[2]) for x in it)))
+        for d, k, p, n in per("move"):
+            moves.append("%s %d天 %s→%s" % (esc(e["name"]), d, _rk(p), _rk(n)))
+        for d, k, p, n in per("edge_in") + per("edge_out"):
+            edges.append("%s %d天%s（%s→%s）" % (esc(e["name"]), d, "进" if k == "edge_in" else "出", _rk(p), _rk(n)))
+    rows = ['<div style="margin:2px 0 2px 8px;font-size:13px">%s</div>' % x for x in ins + outs + nears]
+    if moves:
+        rows.append('<div style="margin:2px 0 2px 8px;font-size:12.5px;color:#555">↕ 名次大变：%s</div>' % "；".join(moves[:6]))
+    if edges:
+        rows.append('<div style="margin:2px 0 2px 8px;font-size:12px;color:%s">边缘进出（第10名上下换位）：%s</div>' % (MU, "；".join(edges[:8])))
+    return "".join(rows), len(ins) + len(outs) + (0 if wk else len(nears)), len(ins), len(outs), len(nears)
+
+
+def html_frame(title_line, body):
+    return ('<div style="font-family:-apple-system,PingFang SC,sans-serif;font-size:14px;line-height:1.65;color:#1a1d23">'
+            '<div style="font-size:12px;color:%s">%s</div>%s'
+            '<p style="margin-top:14px"><a href="%s" style="color:%s">打开选股表 →</a>　<a href="%sreport.html" style="color:%s">完整简报 →</a></p>'
+            '<p style="font-size:11px;color:%s">长周期榜：90/120/180 天涨幅前十，市值≥10亿美元。规则自动生成，不构成投资建议。</p></div>'
+            % (MU, title_line, body, SITE, ACC, SITE, ACC, MU))
+
+
+def daily(table, snaps, today, force):
+    d1, s1 = pick(snaps, today, 1)
+    secs, N = [], [0, 0, 0]
+    for m in ORDER:
+        ev = events(table, s1, m)
+        if not ev:
+            continue
+        html, mat, a, b, c = render_market(m, ev)
+        N[0] += a; N[1] += b; N[2] += c
+        if mat:
+            secs.append('<div style="margin-top:10px"><b>%s</b>%s</div>' % (MN[m], html))
+    if not secs and not force:
+        return None
+    title = "动量罗盘 %s：长周期榜闯入%d · 跌出%d · 逼近%d" % (today[5:], N[0], N[1], N[2])
+    body = ('<div style="font-size:12px;color:%s">对比 %s。只列实质变化：🆕 从第15名外闯入前十　📉 从前十跌到第15名外　🔜 第11~15名里快速上升（比前一天升5名以上）</div>' % (MU, d1)
+            + ("".join(secs) or "<p>各市场长周期榜没有实质变化。</p>"))
+    return title, html_frame("动量罗盘 · 长周期榜单变动 · %s" % today, body)
+
+
+def weekly(table, snaps, report, today):
+    d7, s7 = pick(snaps, today, 7)
+    if not s7:                                   # 不足 7 天时，用最早的一份
+        ds = sorted(d for d in snaps if d < today)
+        d7, s7 = (ds[0], snaps[ds[0]]) if ds else (None, None)
+    secs, ti, to = [], 0, 0
+    for m in ORDER:
+        ev = events(table, s7, m)
+        html, mat, a, b, _ = render_market(m, ev, wk=True) if ev else ("", 0, 0, 0, 0)
+        ti += a; to += b
+        L = table["lists"].get("%s_90" % m)
+        lead = []
+        if L:
+            ls = sorted(L["items"], key=lambda x: -((x.get("sig") or {}).get("streak") or 0))[:3]
+            lead = ["%s（%d天）" % (esc(x["name"]), (x.get("sig") or {}).get("streak")) for x in ls if (x.get("sig") or {}).get("streak")]
+        mk = next((x for x in (report or {}).get("markets", []) if x["m"] == m), None)
+        temp = (' <span style="font-size:12px;color:%s">%s · 90天上涨 %s%%</span>' % (MU, esc(mk["regime"]), mk["up90"])) if mk else ""
+        secs.append('<div style="margin-top:12px"><b>%s</b>%s%s%s</div>' % (
+            MN[m], temp, html or '<div style="margin:2px 0 2px 8px;font-size:13px;color:%s">本周长周期榜没有实质变化</div>' % MU,
+            ('<div style="margin:2px 0 2px 8px;font-size:12px;color:%s">90天榜在榜最久：%s</div>' % (MU, "、".join(lead))) if lead else ""))
+    th = (report or {}).get("themes") or []
+    theme = ('<div style="margin-top:12px"><b>跨市场主题</b><div style="font-size:13px;margin-left:8px">%s</div></div>'
+             % "<br>".join("%s：%s" % (esc(t["name"]), "、".join("%s %d%%" % (MN[x["m"]], x["share"]) for x in t["markets"])) for t in th[:4])) if th else ""
+    head = "".join("<li>%s</li>" % esc(x) for x in (report or {}).get("headline", []))
+    body = ('<ul style="margin:6px 0;padding-left:18px">%s</ul>' % head if head else "") + \
+           '<div style="font-size:12px;color:%s">本周对比 %s：长周期榜实质闯入 %d 只、跌出 %d 只</div>' % (MU, d7, ti, to) + "".join(secs) + theme
+    title = "动量罗盘 周报 %s：长周期榜闯入%d · 跌出%d" % (today[5:], ti, to)
+    return title, html_frame("动量罗盘 · 周报 · %s（对比 %s）" % (today, d7), body)
+
+
+def send(token, title, content):
+    body = json.dumps({"token": token, "title": title, "content": content, "template": "html"}).encode()
+    req = urllib.request.Request("https://www.pushplus.plus/send", data=body, headers={"Content-Type": "application/json"})
+    res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
+    print("PushPlus 返回：", res.get("code"), res.get("msg"))
+    return res.get("code") == 200
 
 
 def main():
@@ -74,20 +203,26 @@ def main():
     force = os.environ.get("FORCE_PUSH") in ("1", "true", "True")
     last = open(STATE).read().strip() if os.path.exists(STATE) else ""
     if not force and (now.hour < 8 or last == today):
-        print("今天已推送或未到 8 点，跳过（上次 %s）" % last); return
-    rp = os.path.join(ROOT, "site", "data", "report.json")
-    if not os.path.exists(rp):
-        print("没有简报数据，跳过"); return
-    r = json.load(open(rp, encoding="utf-8"))
-    title = "动量罗盘 %s：%s" % (today[5:], (r["headline"][0] if r["headline"] else "每日简报")[:40])
-    body = json.dumps({"token": token, "title": title, "content": build_html(r), "template": "html"}).encode()
-    req = urllib.request.Request("https://www.pushplus.plus/send", data=body, headers={"Content-Type": "application/json"})
+        print("今天已检查过或未到 8 点，跳过（上次 %s）" % last); return
     try:
-        res = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
-    except Exception as e:
-        print("推送失败：", repr(e)); return
-    print("PushPlus 返回：", res.get("code"), res.get("msg"))
-    if res.get("code") == 200:
+        table = json.load(open(os.path.join(DATA, "table_%s.json" % CAP), encoding="utf-8"))
+    except Exception:
+        print("没有榜单数据，跳过"); return
+    try:
+        report = json.load(open(os.path.join(DATA, "report.json"), encoding="utf-8"))
+    except Exception:
+        report = None
+    snaps = load_snaps()
+    msg = weekly(table, snaps, report, today) if now.weekday() == 0 else daily(table, snaps, today, force)
+    ok = True
+    if msg:
+        try:
+            ok = send(token, *msg)
+        except Exception as e:
+            print("推送失败：", repr(e)); ok = False
+    else:
+        print("长周期榜没有变化，今天不推送")
+    if ok:
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
         open(STATE, "w").write(today)
 

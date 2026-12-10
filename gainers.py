@@ -81,7 +81,7 @@ CRYPTO_MIN_VOL = 1e7      # 加密货币：24 小时成交额至少 1000 万美�
 CRYPTO_EXCLUDE = {"stablecoins", "asset-backed-stablecoins", "fiat-stablecoins", "algorithmic-stablecoins",
                   "wrapped-tokens", "rehypothecated-crypto", "asset-backed-tokens"}
 
-def tv_scan(mkey, sort_col, min_cap_usd, n):
+def tv_scan(mkey, sort_col, min_cap_usd, n, tickers=None):
     m = MARKETS[mkey]
     if mkey == "crypto":
         cols = COLS[:6] + ["exchange", "base_currency", "market_cap_calc", "crypto_common_categories", "24h_vol_cmc"]
@@ -98,8 +98,12 @@ def tv_scan(mkey, sort_col, min_cap_usd, n):
         if min_cap_usd > 0:
             flt.append({"left": "market_cap_basic", "operation": "egreater",
                         "right": min_cap_usd * fx_rate(m["ccy"])})
-    body = {"columns": cols, "filter": flt, "range": [0, n],
+    if tickers:                                  # 按代码取（筛选条件照常生效）
+        flt = [f for f in flt if f.get("operation") != "nempty"]
+    body = {"columns": cols, "filter": flt, "range": [0, n if not tickers else len(tickers) + 5],
             "sort": {"sortBy": sort_col, "sortOrder": "desc"}, "options": {"lang": "zh"}}
+    if tickers:
+        body["symbols"] = {"tickers": tickers}
     d = http_json("https://scanner.tradingview.com/%s/scan" % m["tv"], body)
     out = []
     for row in d.get("data", []):
@@ -829,6 +833,19 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
                 seen.add(r["tv"]); cands.append(r)
     else:
         cands, total = tv_scan(mkey, PERF_COL[days], min_cap_usd, 35)
+    try:      # 昨天前 30 名的股票强制放回候选池，让它们的真实名次被算出来（避免“粗筛掉出 = 跌出榜外”的假象）
+        _, s1 = _snap_before(1)
+        prev = ((s1 or {}).get(mkey) or {})
+        key0 = "%d_%d" % (days, int(min_cap_usd))
+        want = (prev.get("top30") or {}).get(key0) or (prev.get("top") or {}).get(key0) or []
+        have = {r["tv"] for r in cands}
+        extra = [t for t in want if t not in have]
+        if extra:
+            sort_col = "Perf.6M" if days == 180 else "Perf.3M" if days in (90, 120) else "Perf.1M"
+            more, _ = tv_scan(mkey, sort_col, min_cap_usd, len(extra), tickers=extra)
+            cands += [r for r in more if r["tv"] not in have]
+    except Exception:
+        pass
 
     def work(r):
         pts, src = history(mkey, r)
@@ -873,6 +890,8 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
     dropped = dropped_from_hist(mkey, key, {i["symbol"] for i in items[:10]}, ms, items)
     for i in items:
         i.pop("_pts", None)
+    nxt = [{"symbol": i["symbol"], "code": i["code"], "name": i["name"], "ret": round(i["ret"], 1), "rank": n}
+           for n, i in enumerate(items[10:30], start=11) if not i.get("approx")]     # 候补区：第 11~30 名
     items = items[:10]
     with ThreadPoolExecutor(max_workers=6) as ex:
         list(ex.map(lambda i: enrich(mkey, i), items))
@@ -882,10 +901,14 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
         pass
     for i in items:
         i.pop("_r", None)
+    try:
+        fill_zh_names(mkey, nxt)
+    except Exception:
+        pass
     out = {"market": mkey, "market_name": MARKETS[mkey]["name"], "days": days,
            "updated": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"),
            "universe": total, "checked": len(cands), "items": items[:10],
-           "dropped": dropped, "key": key, "breadth": ms.get("breadth"), "industries": ms.get("ind"),
+           "dropped": dropped, "key": key, "next": nxt, "breadth": ms.get("breadth"), "industries": ms.get("ind"),
            "note": " ".join(x for x in (RESEARCH_NOTE.get(mkey), NOTE_30 if days == 30 else None) if x)}
     cache_put(ck, out)
     return out
