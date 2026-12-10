@@ -181,6 +181,7 @@ def history(mkey, r):
             pts = fn()
         except Exception:
             continue
+        pts = [p for p in pts if p[1] and p[1] > 0]
         if len(pts) < 5:
             continue
         close = r.get("close")
@@ -274,9 +275,9 @@ def _tr_mymemory(text):
         raise RuntimeError("quota")
     return d["responseData"]["translatedText"]
 
-def translate(text):
-    """多个翻译通道依次尝试，成功的结果永久缓存。"""
-    if not text or HAS_ZH.search(text):
+def translate(text, force=False):
+    """多个翻译通道依次尝试，成功的结果永久缓存。force=True 时含汉字的文本（如日文）也翻译。"""
+    if not text or (HAS_ZH.search(text) and not force):
         return text
     key = "tr:" + text
     v = prof_get(key, 365)
@@ -288,7 +289,7 @@ def translate(text):
             try:
                 with _TR_SEM:
                     zh = fn(text).replace("\u200b", "").strip()
-                if HAS_ZH.search(zh):
+                if HAS_ZH.search(zh) and (force or zh != text):
                     TR_STATS[name] += 1
                     prof_put(key, {"zh": zh})
                     return zh
@@ -726,6 +727,92 @@ def add_signals(mkey, item, pts, ms, key):
         tag("💧 低流动性", "warn", "近 30 日日均成交额不足 100 万美元：容易被操纵，大资金难进出")
     item["sig"], item["sigtags"] = sig, tags
 
+# ---------- 中文名：美股(东方财富) / 台股(官方) / 日股、韩股(本地语言名→翻译) ----------
+_TW_NAMES = {}
+
+def tw_names():
+    if _TW_NAMES:
+        return _TW_NAMES
+    try:
+        for x in http_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=20):
+            _TW_NAMES[x.get("Code")] = x.get("Name")
+    except Exception:
+        pass
+    try:
+        for x in http_json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes", timeout=20):
+            _TW_NAMES[x.get("SecuritiesCompanyCode")] = x.get("CompanyName")
+    except Exception:
+        pass
+    return _TW_NAMES
+
+KANA = re.compile("[぀-ヿ]")
+HANGUL = re.compile("[가-힯]")
+
+def _clean_zh(s):
+    s = re.sub(r"[\s.。,，、]+$", "", (s or "").strip())
+    s = re.sub(r"株式会社|（普通股）|普通股$", "", s)
+    s = re.sub(r"(股份)?有限公司$|公司$", "", s)
+    return s.strip(" 、，,.")
+
+def fill_zh_names(mkey, items):
+    """给榜单条目补中文名：item['name'] 改为中文，原名放 item['name_en']。拿不到就保持原样。"""
+    if mkey in ("cn", "hk", "crypto"):
+        return
+    todo = []
+    for it in items:
+        v = prof_get("zh:" + it["symbol"], 180)
+        if v is not None:
+            if v.get("zh"):
+                it["name_en"], it["name"] = it["name"], v["zh"]
+        else:
+            todo.append(it)
+    if not todo:
+        return
+    local = {}
+    if mkey in ("jp", "kr"):      # 先拿日文 / 韩文原名
+        try:
+            m = MARKETS[mkey]
+            d = http_json("https://scanner.tradingview.com/%s/scan" % m["tv"],
+                          {"columns": ["name", "description"], "options": {"lang": "ja" if mkey == "jp" else "ko"},
+                           "filter": [{"left": "name", "operation": "in_range", "right": [i["code"] for i in todo]}]})
+            for row in d.get("data", []):
+                local[row["s"]] = row["d"][1]
+        except Exception:
+            pass
+    tw = tw_names() if mkey == "tw" else {}
+    for it in todo:
+        zh = None
+        try:
+            if mkey == "us":
+                d = http_json("https://searchapi.eastmoney.com/api/suggest/get?type=14&count=5&token=D43BF722C8E33BDC906FB84D85E326E8&input="
+                              + urllib.parse.quote(it["code"]), timeout=10)
+                for x in ((d.get("QuotationCodeTable") or {}).get("Data") or []):
+                    if x.get("Code") == it["code"].replace(".", "_") or x.get("Code") == it["code"]:
+                        if x.get("Classify") == "UsStock" and HAS_ZH.search(x.get("Name") or ""):
+                            zh = x["Name"]
+                        break
+            elif mkey == "tw":
+                zh = tw.get(it["code"])
+            elif mkey in ("jp", "kr"):
+                src = local.get(it["symbol"])
+                ok = src and (HANGUL.search(src) if mkey == "kr" else len(HAS_ZH.findall(src)) >= 2)
+                if ok:                     # 日股：原名至少含 2 个汉字才翻（纯片假名音译容易错）
+                    t = translate(src, force=True)
+                    tok = re.split(r"[\s,.]", it["name"].strip())[0]
+                    acronym = tok.isupper() and tok.isalpha() and len(tok) <= 6 and sum(c in "AEIOU" for c in tok) <= 1
+                    if HAS_ZH.search(t) and not KANA.search(t) and not HANGUL.search(t) \
+                            and not (acronym and not re.search("[A-Za-z]", t)):   # 缩写名被意译成长串中文的不要
+                        zh = t
+        except Exception:
+            continue
+        zh = _clean_zh(zh) if zh else None
+        if zh and len(zh) > 1:
+            prof_put("zh:" + it["symbol"], {"zh": zh})
+            it["name_en"], it["name"] = it["name"], zh
+        elif mkey != "us" or zh is None:
+            prof_put("zh:" + it["symbol"], {"zh": None})
+
+
 # ---------- 主逻辑 ----------
 def top_list(mkey, days, min_cap_usd, fresh=False):
     ck = "top:%s:%s:%s" % (mkey, days, min_cap_usd)
@@ -789,6 +876,10 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
     items = items[:10]
     with ThreadPoolExecutor(max_workers=6) as ex:
         list(ex.map(lambda i: enrich(mkey, i), items))
+    try:
+        fill_zh_names(mkey, items)
+    except Exception:
+        pass
     for i in items:
         i.pop("_r", None)
     out = {"market": mkey, "market_name": MARKETS[mkey]["name"], "days": days,

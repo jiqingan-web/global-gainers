@@ -365,7 +365,7 @@ function render(){renderBrief();
   let h=`<tr class="r ${isOpen?"open":""} ${s.new?"isnew":""}" data-k="${esc(key)}">
   <td class="sticky l"><span class="star ${WATCH.has(key)?"on":""}" data-w="${esc(key)}" data-tip="加入 / 移出自选"><svg class="i" style="${WATCH.has(key)?"fill:currentColor":""}"><use href="#i-star"/></svg></span></td>
   <td><span class="rk n">${r.rank}</span></td><td class="hide-m">${mvd(it,r.rank)}</td>
-  <td class="sticky l" style="left:22px"><div class="nm">${avatar(it)}<div><b title="${esc(it.name)}">${esc(it.name)}</b><small>${esc(it.code)} · ${esc((it.tags||[])[0]||"")}</small></div></div></td>
+  <td class="sticky l" style="left:22px"><div class="nm">${avatar(it)}<div><b title="${esc(it.name_en||it.name)}">${esc(it.name)}</b><small>${esc(it.code)} · ${esc((it.tags||[])[0]||"")}</small></div></div></td>
   <td class="l hide-m"><span class="mk">${MN[r.m]}</span></td>
   <td class="gb hide-m"><span class="score" data-tip="${esc(`<b>综合评分 ${r.score}</b>回测表现、趋势质量、基本面、主题加分，扣除过热 / 短期暴涨 / 低流动性 / 回落等风险项`)}"><span class="sb"><i style="width:${r.score*10}%"></i></span><b class="n">${r.score}</b></span></td>
   <td class="l"><span class="state ${sc}" data-tip="${esc(`<b>${st}</b>${stip}`)}"><i></i>${st}</span></td>
@@ -383,7 +383,7 @@ function render(){renderBrief();
    <div class="det-chart"><h5>${r.d} 天走势 · 起点 ${esc(it.base_date||"")} → 今天　<span class="${it.ret<0?"dn":"up"} n" style="font-weight:700">${pct(it.ret)}</span>　现价 <b class="n">${px(it.price)}</b> ${esc(it.ccy||"")}</h5>${bigChart(it.spark)}</div>
    <div><h5>为什么在这里</h5><div class="why">${why.map(x=>`<div class="ok">${ic("check")}<span>${esc(x)}</span></div>`).join("")||'<div style="color:var(--t3)">没有明显加分项</div>'}${wn.map(x=>`<div class="wn">${ic("alert")}<span>${esc(x)}</span></div>`).join("")}</div>
     <div class="btline"><b>状态：${st}</b> · ${stip}<br>${r.odds&&r.odds.mean!=null&&r.odds.n>=30?`历史上同类信号之后 60 天平均超额 <b class="${sigOf(r.odds)>0?"up":sigOf(r.odds)<0?"dn":""}">${pct(r.odds.mean)}</b>，胜率 ${r.odds.win}%（样本 ${r.odds.n}）`:"历史样本不足"}</div></div>
-   <div><h5>公司</h5><div class="biz">${esc(it.biz||"暂无简介")}</div>${it.news&&it.news.title?`<a class="newsl" href="${esc(it.news.url)}" target="_blank">${ic("news")}<span>${esc(it.news.title)}<br><small style="color:var(--t3)">${esc(it.news.date)}</small></span></a>`:""}
+   <div><h5>公司${it.name_en?` · <span style="color:var(--t2)">${esc(it.name_en)}</span>`:""}</h5><div class="biz">${esc(it.biz||"暂无简介")}</div>${it.news&&it.news.title?`<a class="newsl" href="${esc(it.news.url)}" target="_blank">${ic("news")}<span>${esc(it.news.title)}<br><small style="color:var(--t3)">${esc(it.news.date)}</small></span></a>`:""}
     <a class="go" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(it.symbol)}" target="_blank">查看完整 K 线 ${ic("ext")}</a></div>
   </div></td></tr>`}
   return h}).join(""):`<tr><td colspan="${COLS.length}" class="empty">${V.w==="star"?"还没有自选：点每行最左边的 ☆ 加入":"没有符合条件的标的"}</td></tr>`;

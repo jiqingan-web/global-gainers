@@ -80,7 +80,7 @@ if os.path.exists(rb):
     shutil.copy(rb, os.path.join(OUT, "rankbt.json"))
 
 # 选股表用的整表数据：每档市值一个文件，含 7 个市场 × 4 个周期
-KEEP = ["symbol", "code", "name", "ret", "price", "ccy", "biz", "tags", "sigtags", "sig", "fin", "cap_usd", "vol_usd",
+KEEP = ["symbol", "code", "name", "name_en", "ret", "price", "ccy", "biz", "tags", "sigtags", "sig", "fin", "cap_usd", "vol_usd",
         "news", "periods", "spark", "base_date", "base_price", "approx"]
 for ck in CAPS:
     tbl = {"lists": {}}
