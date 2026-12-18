@@ -3,7 +3,9 @@
 - 平日：只在长周期榜（90/120/180 天，市值≥10亿美元）有变化时推送——新进前十、跌出前十、前十内名次大变、逼近前十；
   没有变化就不推。
 - 周一：推送周报（与 7 天前比），不管有没有变化都推。
-FORCE_PUSH=1 时立刻按当天规则推一次（没有变化也推）。推送码来自环境变量 PUSHPLUS_TOKEN（仓库 Secrets）。"""
+FORCE_PUSH=1 时立刻按当天规则推一次（没有变化也推）。推送码来自环境变量 PUSHPLUS_TOKEN（仓库 Secrets）。
+2026-12-18 起合并成一条"早报"：最上面是热点雷达的一句话结论（读雷达公开的 themes.json，同一份雷达结果只推一次），
+下面是动量罗盘的长周期榜变动；雷达有新结果时，即使涨幅榜没变化也推。"""
 import glob, json, os, urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -15,6 +17,8 @@ DATA = os.path.join(ROOT, "site", "data")
 ORDER = ["us", "jp", "kr", "tw", "hk", "cn", "crypto"]
 MN = {"us": "美股", "crypto": "加密", "jp": "日股", "cn": "A股", "hk": "港股", "kr": "韩股", "tw": "台股"}
 PERIODS = (90, 120, 180)
+RADAR = "https://jiqingan-web.github.io/money-flow-radar-site/"
+RADAR_STATE = os.path.join(ROOT, "history", "push_radar_last.txt")
 CAP = "1e9"
 UP, DN, MU, ACC, WARN = "#e23b3b", "#0e9a57", "#8790a0", "#2563eb", "#b86e00"
 
@@ -186,6 +190,26 @@ def weekly(table, snaps, report, today):
     return title, html_frame("动量罗盘 · 周报 · %s（对比 %s）" % (today, d7), body)
 
 
+def radar_news():
+    """热点雷达最新一句话 → (雷达日期, html, 标题短语)；拿不到或已经推过返回 (None, "", "")"""
+    try:
+        req = urllib.request.Request(RADAR + "themes.json", headers={"User-Agent": "Mozilla/5.0"})
+        d = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
+    except Exception as e:
+        print("热点雷达：没拿到 themes.json", repr(e)[:80]); return None, "", ""
+    rd = d.get("date")
+    last = open(RADAR_STATE).read().strip() if os.path.exists(RADAR_STATE) else ""
+    if not rd or rd == last or not d.get("headline"):
+        return None, "", ""
+    res = [t["name"] for t in d.get("themes", []) if t.get("stage") == "确认"]
+    short = ("共振 " + "、".join(res[:3])) if res else "无共振"
+    html = ('<div style="margin:6px 0 12px;padding:8px 10px;background:#f4f7fb;border-left:4px solid %s">'
+            '<b>热点雷达</b>（美股收盘 %s）<div style="font-size:13px;margin-top:3px">%s</div>'
+            '<a href="%s" style="color:%s;font-size:13px">打开热点雷达 →</a></div>'
+            % (ACC, esc(rd), esc(d["headline"].split("】", 1)[-1]), RADAR, ACC))
+    return rd, html, short
+
+
 def send(token, title, content):
     body = json.dumps({"token": token, "title": title, "content": content, "template": "html"}).encode()
     req = urllib.request.Request("https://www.pushplus.plus/send", data=body, headers={"Content-Type": "application/json"})
@@ -213,7 +237,12 @@ def main():
     except Exception:
         report = None
     snaps = load_snaps()
-    msg = weekly(table, snaps, report, today) if now.weekday() == 0 else daily(table, snaps, today, force)
+    rd, rhtml, rshort = radar_news()
+    msg = weekly(table, snaps, report, today) if now.weekday() == 0 else daily(table, snaps, today, force or bool(rd))
+    if msg and rd:                               # 合并成一条早报：雷达在上，涨幅榜在下
+        t, c = msg
+        msg = ("早报 %s｜雷达：%s｜%s" % (today[5:], rshort, t.split("：", 1)[-1]),
+               c.replace('</div>', '</div>' + rhtml, 1))
     ok = True
     if msg:
         try:
@@ -225,6 +254,8 @@ def main():
     if ok:
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
         open(STATE, "w").write(today)
+        if rd and msg:
+            open(RADAR_STATE, "w").write(rd)
 
 
 if __name__ == "__main__":

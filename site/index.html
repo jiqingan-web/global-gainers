@@ -223,6 +223,7 @@ tr.det td{padding:0;background:var(--s2);text-align:left;white-space:normal;heig
 </div></nav>
 
 <div class="wrap">
+ <div class="note-top" id="btnote" style="display:none;margin:0 0 12px;padding:9px 13px;border-radius:10px;background:color-mix(in srgb,#e6a700 14%,transparent);border-left:4px solid #e6a700;font-size:13px;line-height:1.6"></div>
  <div class="brief" id="brief"></div>
  <div class="tools">
   <div class="seg" id="fm"></div>
@@ -237,7 +238,7 @@ tr.det td{padding:0;background:var(--s2);text-align:left;white-space:normal;heig
  <div class="legend">
   <span><b class="mv nw">NEW</b> 今日新上榜</span><span><b class="mv u">▲3</b> 较昨日名次</span>
   <span>评分 0–10：回测表现 + 趋势质量 + 基本面 + 主题 − 风险</span>
-  <span>历史胜算：同市场、同状态的信号，之后 60 个交易日相对全市场平均的超额收益 · 胜率</span>
+  <span>历史胜算：同市场、同状态的信号，之后 60 个交易日相对全市场平均的超额收益——看<b>中位数和胜率</b>（平均数会被少数暴涨拉高）</span>
  </div>
  <div class="foot">
   <div><b>动量罗盘</b> · 覆盖美股、加密、日、A、港、韩、台 7 个市场，可按市值筛选。行情每小时更新，回测每周更新。<a href="method.html" style="color:var(--acc2)">方法说明 →</a></div>
@@ -273,7 +274,9 @@ document.addEventListener("mousemove",e=>{if(vt.style.opacity!=="1")return;const
 let THEMES=new Set();
 const has=(it,p)=>(it.sigtags||[]).some(t=>t.t.startsWith(p));
 function bt(m,d,tag){try{return BT.markets[m].res[String(d)][tag]["60"]}catch(e){return null}}
-function sigOf(x){if(!x||x.mean==null||x.n<30)return 0;return x.lo>0?1:x.hi<0?-1:0}
+function sigOf(x){if(!x||x.mean==null||x.n<30)return 0;return (x.lo>0&&(x.med??0)>0)?1:x.hi<0?-1:0}
+/* 2026-12-18：平均为正但中位数为负 = 靠少数暴涨撑起平均，多数上榜股其实跑输，不算"显著跑赢" */
+const tailOnly=x=>x&&x.mean!=null&&x.mean>0&&(x.med??0)<0;
 const STATES={brk:["强势突破","s-brk","价格贴近 52 周新高且多周期强势，是动量最强的形态"],pb:["强势回调","s-pb","中长期强势，但已从高点回落 5–15%，处于整理阶段"],hot:["不追高","s-hot","过热或只是短期暴涨，短期回吐风险大"],weak:["趋势转弱","s-weak","已从 52 周高点回落 25% 以上，强势可能已经过去"],trk:["跟踪观察","s-trk","在榜但没有明显的形态信号"]};
 function stateOf(it){const s=it.sig||{},fh=s.from_high;
  if(it.approx)return"trk";
@@ -291,7 +294,7 @@ function score(it,m,d,inLists){if(it.approx)return 0;let s=0;const e=bt(m,d,"top
  s+=.5*Math.max(0,inLists-1);const f=it.fin||{};if((f.rev||0)>=20)s+=1;if((f.ni||0)>=50&&(f.ni_val||0)>0)s+=1;if((f.ni_val||0)<0)s-=.5;
  if(THEMES.has((it.tags||[])[0]))s+=1;return Math.max(0,Math.min(10,Math.round(s*2)/2))}
 function reasons(it,m,d,inLists){const why=[],wn=[],e=bt(m,d,"top"),g=sigOf(e),f=it.fin||{},s=it.sig||{};
- if(g>0)why.push(`${MN[m]}${d}天榜历史上后60天平均跑赢 ${pct(e.mean)}`);if(g<0)wn.push(`${MN[m]}${d}天榜历史上显著跑输 ${pct(e.mean)}，偏反向信号`);
+ if(g>0)why.push(`${MN[m]}${d}天榜历史上后60天多数跑赢（中位 ${pct(e.med)}）`);if(g<0)wn.push(`${MN[m]}${d}天榜历史上显著跑输 ${pct(e.mean)}，偏反向信号`);
  if(has(it,"🎯"))why.push(`30/90/180 天涨幅都在全市场前 20%（${s.p30}/${s.p90}/${s.p180}）`);
  if(has(it,"📍"))why.push("距 52 周新高不到 5%");if(has(it,"🐎"))why.push("7 天前还不强，刚开始走强");
  if((s.streak||0)>=3)why.push(`连续在榜 ${s.streak} 天`);if(inLists>1)why.push(`同时在 ${inLists} 个周期榜`);
@@ -327,7 +330,8 @@ function sigIcons(it){return`<span class="sigi">`+(it.sigtags||[]).map(t=>{const
 function mv(it){const s=it.sig||{};if(s.new)return`<span class="mv nw">NEW</span>`;if(s.prev_rank==null)return`<span class="mv z">—</span>`;return""}
 function mvd(it,rank){const s=it.sig||{};if(s.new)return`<span class="mv nw">NEW</span>`;if(s.prev_rank==null)return`<span class="mv z">—</span>`;const d=s.prev_rank-rank;return d>0?`<span class="mv u">▲${d}</span>`:d<0?`<span class="mv d">▼${-d}</span>`:`<span class="mv z">—</span>`}
 function odds(o){if(!o||o.mean==null||o.n<30)return`<span class="mu" style="font-size:11.5px">样本不足</span>`;const g=sigOf(o);
- return`<span class="odds" data-tip="${esc(`<b>历史回测</b>同市场、同状态信号之后 60 个交易日：平均超额 ${pct(o.mean)}，中位数 ${pct(o.med)}，胜率 ${o.win}%，95% 区间 ${pct(o.lo)}~${pct(o.hi)}，样本 ${o.n}<br>${g>0?"统计上显著跑赢":g<0?"统计上显著跑输":"与平均无显著差异"}`)}"><b class="${g>0?"up":g<0?"dn":"mu"}">${pct(o.mean)}</b><small>胜率 ${Math.round(o.win)}%${g?"":" · 不显著"}</small></span>`}
+ const tl=tailOnly(o);
+ return`<span class="odds" data-tip="${esc(`<b>历史回测</b>同市场、同状态信号之后 60 个交易日：中位数 ${pct(o.med)}，胜率 ${o.win}%，平均 ${pct(o.mean)}，95% 区间 ${pct(o.lo)}~${pct(o.hi)}，样本 ${o.n}<br>${g>0?"多数跑赢且统计显著":g<0?"统计上显著跑输":tl?"平均为正只是靠少数暴涨撑起来，多数上榜股其实跑输":"与平均无显著差异"}`)}"><b class="${g>0?"up":g<0?"dn":"mu"}">中位 ${pct(o.med)}</b><small>胜率 ${Math.round(o.win)}%${g>0?"":g<0?" · 显著跑输":tl?" · 靠少数暴涨":" · 不显著"}</small></span>`}
 
 /* ===== 今日三件事 ===== */
 function renderBrief(){if(!R){$("#brief").style.display="none";return}$("#brief").style.display="";const mk=R.markets;
@@ -345,7 +349,11 @@ const COLS=[
  ["RS","rs",r=>(r.it.sig||{}).rs,"gb hide-m"],["距高点","fh",r=>(r.it.sig||{}).from_high,"hide-m"],
  ["营收同比","rev",r=>(r.it.fin||{}).rev,"gb hide-m"],["净利同比","ni",r=>(r.it.fin||{}).ni,"hide-m"],["市值","cap",r=>r.it.cap_usd,"hide-m"],
  ["历史胜算","odds",r=>r.odds&&r.odds.mean,"gb hide-m"],["信号","",null,"l hide-m"]];
-function render(){renderBrief();
+function renderBtNote(){const el=$("#btnote");if(!BT||!BT.markets){el.style.display="none";return}
+ const rs=M.map(m=>[m,bt(m,90,"top")]).filter(([,x])=>x&&x.n>=30);if(!rs.length){el.style.display="none";return}
+ const negMed=rs.filter(([,x])=>(x.med??0)<0).length,lowWin=rs.filter(([,x])=>x.win<50).length,bad=rs.filter(([,x])=>sigOf(x)<0).map(([m])=>MN[m]);
+ el.style.display="";el.innerHTML=`<b>历史检验</b>（90 天榜前十、次日买入、之后 60 个交易日，对比同市场平均）：${rs.length} 个市场里 ${negMed} 个中位数为负、${lowWin} 个胜率不到一半${bad.length?`；<b>${bad.join("、")}上榜后显著跑输</b>（偏反转）`:""}。这张表是<b>发现工具</b>，不是买入信号。`}
+function render(){renderBrief();renderBtNote();
  if(!Object.keys(D.lists).length){$("#tb").innerHTML=`<tr><td colspan="${COLS.length}" class="empty">正在加载最新数据…</td></tr>`;return}
  let rows=buildRows(V.d);
  if(V.m!=="all")rows=rows.filter(r=>r.m===V.m);

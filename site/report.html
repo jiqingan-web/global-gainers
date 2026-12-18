@@ -66,7 +66,7 @@ td:first-child,th:first-child{text-align:left}
   <div class="top"><h1>每日简报</h1><select id="date" title="查看历史简报"></select></div>
   <div class="sub" id="sub">加载中…</div>
   <div id="out"></div>
-  <div class="note">本简报每小时由固定规则自动生成（每天保留最后一版），依据：当天 7 个市场的涨幅榜（市值≥10亿美元）、全市场相对强度与宽度、每日快照、以及过去约 4 年的回测。<br><b>关注名单的打分</b>：回测显示该市场此类榜单显著跑赢 +2、显著跑输 −3；三周期共振 +1.5、贴近新高 +1.5、新晋强势 +2、新进榜 +0.5、连续在榜≥5天 +0.5、同时在多个周期榜 +0.5/个、营收同比≥20% +1、净利同比≥50% +1、属于跨市场主题 +1；过热 −2、仅短期暴涨 −2、低流动性 −3、高点回落 −1、亏损 −0.5。得分≥3 且所在市场回测不为显著跑输才入选，每个市场最多 3 只。<br>⚠️ 这是基于历史规律的自动筛选，不是投资建议；回测里多数信号胜率低于 50%，收益靠少数大涨股，务必分散并自行核实。</div>
+  <div class="note">本简报每小时由固定规则自动生成（每天保留最后一版），依据：当天 7 个市场的涨幅榜（市值≥10亿美元）、全市场相对强度与宽度、每日快照、以及过去约 4 年的回测。<br><b>关注名单的打分</b>：回测显示该市场此类榜单多数跑赢（平均和中位数都显著为正）+2、显著跑输 −3；三周期共振 +1.5、贴近新高 +1.5、新晋强势 +2、新进榜 +0.5、连续在榜≥5天 +0.5、同时在多个周期榜 +0.5/个、营收同比≥20% +1、净利同比≥50% +1、属于跨市场主题 +1；过热 −2、仅短期暴涨 −2、低流动性 −3、高点回落 −1、亏损 −0.5。得分≥3 且所在市场回测不为显著跑输才入选，每个市场最多 3 只。<br>⚠️ 这是基于历史规律的自动筛选，不是投资建议；回测里多数信号胜率低于 50%，收益靠少数大涨股，务必分散并自行核实。</div>
 </div>
 <script src="common.js"></script>
 <script>
@@ -83,7 +83,7 @@ function render(r){
  let h=`<section><h2>今日要点</h2><ul class="head">${r.headline.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></section>`;
  h+=`<section><h2>🌡️ 市场温度<small>90 天上涨占比的变化：较昨天 / 较 7 天前</small></h2><div class="tw"><table><tr><th>市场</th><th>状态</th><th>90天上涨</th><th>较昨天</th><th>较7天</th><th>近新高</th><th>20日线上</th><th>涨幅榜历史表现(90天榜·后60天)</th></tr>`+
   r.markets.map(m=>{const c=m.regime=="强势"||m.regime=="中性偏强"?"p-s":m.regime=="弱势"?"p-w":"p-m";const b=m.bt;
-   return`<tr><td>${esc(m.name)}</td><td><span class="pill ${c}">${esc(m.regime)}</span>${m.short?` <span class="m" style="font-size:11.5px">${esc(m.short)}</span>`:""}</td><td>${m.up90}%</td><td>${dl(m.d1)}</td><td>${dl(m.d7)}</td><td>${m.near_high}%</td><td>${m.above20}%</td><td>${b?`<span class="${b.sig>0?"u":b.sig<0?"d":"m"}">${b.sig>0?"显著跑赢":b.sig<0?"显著跑输":"不显著"} ${pct(b.mean)}</span>`:"—"}</td></tr>`}).join("")+`</table></div></section>`;
+   return`<tr><td>${esc(m.name)}</td><td><span class="pill ${c}">${esc(m.regime)}</span>${m.short?` <span class="m" style="font-size:11.5px">${esc(m.short)}</span>`:""}</td><td>${m.up90}%</td><td>${dl(m.d1)}</td><td>${dl(m.d7)}</td><td>${m.near_high}%</td><td>${m.above20}%</td><td>${b?`<span class="${b.sig>0?"u":b.sig<0?"d":"m"}">${b.sig>0?"多数跑赢":b.sig<0?"显著跑输":"不显著"} 中位 ${pct(b.med)}</span>`:"—"}</td></tr>`}).join("")+`</table></div></section>`;
  h+=`<section><h2>⭐ 建议关注<small>多维打分，点名称看 K 线</small></h2>`+(r.watch.length?r.watch.map((w,i)=>`<div class="w"><div class="rk">${i+1}</div>
   <div style="min-width:0"><a class="nm" href="${tv(w.symbol)}" target="_blank">${esc(w.name)}</a><span class="meta">${N[w.m]} · ${esc(w.code)}${w.ind?" · "+esc(w.ind):""}${w.rs?" · RS"+w.rs:""}${w.cap?" · "+usd(w.cap):""}</span>
   ${w.biz?`<div class="biz" title="${esc(w.biz)}">${esc(w.biz)}</div>`:""}

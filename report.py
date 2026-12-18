@@ -17,7 +17,8 @@ def bt_stat(bt, m, days, tag="top", h="60"):
 def sig(x):
     if not x or x.get("mean") is None or x.get("n", 0) < 30:
         return 0
-    return 1 if x["lo"] > 0 else (-1 if x["hi"] < 0 else 0)
+    # 2026-12-18：平均区间 >0 且中位数 >0 才算显著跑赢（平均为正、中位为负 = 靠少数暴涨，多数上榜股跑输）
+    return 1 if (x["lo"] > 0 and (x.get("med") or 0) > 0) else (-1 if x["hi"] < 0 else 0)
 
 def regime(b):
     up, nh, a20 = b["up90"], b["near_high"], b["above20"]
@@ -62,7 +63,7 @@ def build_report(results, scans, history, bt, today):
             if ob:
                 row[tag] = round(b["up90"] - ob["up90"], 1)
         e = bt_stat(bt, m, 90)
-        row["bt"] = {"mean": e.get("mean"), "win": e.get("win"), "sig": sig(e)} if e and e.get("mean") is not None else None
+        row["bt"] = {"mean": e.get("mean"), "med": e.get("med"), "win": e.get("win"), "sig": sig(e)} if e and e.get("mean") is not None else None
         rep["markets"].append(row)
         if base in ("弱势", "中性偏弱"):
             weak.append(NAMES[m])
