@@ -1,0 +1,24 @@
+# 动量罗盘 / 全球涨幅榜 — 项目简报
+
+> 全部投资看板项目的交接文档在私有仓库 `jiqingan-web/smart-money` 的 `docs/交接文档-全部项目.md`（服务器 `~/claude-work/交接文档.md`），接手先读它。本仓库是**公开**仓库：这里只写技术内容，不要写用户个人信息。
+
+用户中文沟通。成果给 PDF 放 Mac 桌面，不发 claude.ai 链接；公开网页链接可以给。
+
+## 是什么
+7 个市场（美股、加密、日、A 股、港、韩、台）30/90/120/180 天涨幅前十，4 档市值门槛（≥1 亿/10 亿/50 亿/100 亿美元），每小时更新：https://jiqingan-web.github.io/global-gainers/ 。定位是**发现工具 / 全球动量温度计，不是买入信号**（回测：7 个市场中位数都为负；按分块自助法只有 A 股 90 天榜显著跑输）。
+
+## 文件
+- `gainers.py`：核心（TradingView 初筛候选 80 只 → Yahoo / 加密用 data-api.binance.vision→OKX→Kraken 日线精算涨幅 → 前十 + 候补 11–30 + `drops` 丢弃记录 + `others` 30 名外）。
+- `build.py`：每小时入口；写 `site/data/`；每日快照 `history/snap/`；模拟买入（`paper.py`）；**自检哨兵**（对账 TradingView 前十、数量哨兵 → `meta.json` 的 `alerts`，网页顶部和早报显示）。`sentinel_ignore.json`：人工核实确认是 TradingView 数据错的代码（写明日期和理由）。
+- `paper.py`：价格记录 `history/px/<市场>/<当地交易日>.json`（上过前 30 的股票，250 天）；规则自动模拟（每天北京 7 点后 90 天榜 ≥10 亿前十各买 1 万：A 持有 60 交易日、B −5%/+20%）→ `history/paper/ledger.json`、`site/data/paper.json`。
+- `push.py`：微信早报（PushPlus，Secret `PUSHPLUS_TOKEN`）：8 点后一条，热点雷达一句话（读 money-flow-radar-site 的 themes.json）+ 长周期榜变动 + 自检问题；出错不影响更新。
+- `backtest.py`（每周日）：上榜前十次日买、20/60 天相对抽样池等权超额，分块自助法区间；`rankbt.py`：美股市值排名突破研究。
+- `report.py`：每日简报。`site/`：index（选股表）、sim（模拟买入）、report、theme、rank、method（方法说明，口径改了要同步改这里）。
+- `tests/`：边界测试（新股、极端日、极低价币、数据源失败、加密收盘时刻），`update.yml` 每小时先跑，不过就不更新网站。
+
+## 运行
+- `update.yml` 由服务器 cron `37 * * * *` 用 `gh workflow run` 触发（GitHub 自带定时不可靠）。history 分支 = 快照、价格、模拟账本、回测结果，由 workflow 提交。
+- 本地试跑：`python3 -c "import gainers as g; print(g.top_list('us',30,1e9,fresh=True)['items'][:3])"`（只做少量请求）。
+
+## 2026-12-19 审核
+三路 agent 审核（核心逻辑 / 数据对账 / 页面回测）后修复了：加密数据源、新股口径、候选池、极端日误杀、历史胜算套错类别、显著性过度、快照覆盖、推送拖垮更新等；对账 agent 复核全部修好。以后任何改动：**丢弃要留原因、要能被对账发现**。
