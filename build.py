@@ -141,8 +141,8 @@ def _sentinel():
     for (m, d, ck), res in results.items():
         items, nxt, drops = res["items"], res.get("next", []), res.get("drops", [])
         name = "%s %d天 ≥%s" % (g.MARKETS[m]["name"], d, ck)
-        if len(items) < 10:
-            alerts.append("%s 前十只有 %d 个" % (name, len(items)))
+        if len(items) < 10 and drops:       # 符合条件的本来就不足 10 个（如加密 ≥100 亿）不算问题；有候选被丢才报
+            alerts.append("%s 前十只有 %d 个，另有 %d 个候选因数据原因被丢" % (name, len(items), len(drops)))
         chk = res.get("checked") or 0
         if chk and len(drops) > 0.4 * chk:
             alerts.append("%s 有 %d/%d 个候选因数据原因被丢弃" % (name, len(drops), chk))
