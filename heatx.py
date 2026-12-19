@@ -147,7 +147,8 @@ def build(today, scans, history, hl_names=None, markets=("us", "jp", "cn", "hk",
 
 
 def hl_names(cache_path, max_age=12 * 3600):
-    """Hyperliquid 上能交易的股票永续名字（各家 HIP-3 dex，当天成交额 ≥10 万美元）；12 小时缓存，失败用旧缓存"""
+    """Hyperliquid 上能交易的股票永续名字（各家 HIP-3 dex，当天成交额 ≥10 万美元）；12 小时缓存，失败用旧缓存。
+    同类代码另一份：money-flow-radar/radar/hl.py（改口径时两边一起改）"""
     import json, os, time, urllib.request
     try:
         if time.time() - os.path.getmtime(cache_path) < max_age:
