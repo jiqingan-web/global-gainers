@@ -246,6 +246,21 @@ def main():
             print("热点雷达还没取到，11 点前每小时再试，先不推"); return
         rd, rhtml, rshort = None, "", ""
     msg = weekly(table, snaps, report, today) if now.weekday() == 0 else daily(table, snaps, today, force or bool(rd))
+    try:                                         # 全部看板一键自检（服务器 07:45 写入 history/verify/latest.json，2026-12-19）
+        vf = json.load(open(os.path.join(ROOT, "history", "verify", "latest.json"), encoding="utf-8"))
+    except Exception:
+        vf = None
+    if msg and vf and vf.get("date") == today:
+        t, c = msg
+        if vf["fail"] or vf["warn"]:
+            vline = ('<div style="margin:6px 0;font-size:13px"><b>看板自检</b>（%s）：通过 %d · 提醒 %d · <b style="color:%s">失败 %d</b><br>%s</div>'
+                     % (esc(vf["t"][11:]), vf["ok"], vf["warn"], UP if vf["fail"] else MU, vf["fail"], "<br>".join("· " + esc(x) for x in vf["items"][:5])))
+        else:
+            vline = '<div style="margin:6px 0;font-size:13px;color:%s">看板自检：全部 %d 项通过</div>' % (MU, vf["ok"])
+        msg = (t, c.replace('</div>', '</div>' + vline, 1))
+    elif msg and vf is not None and vf.get("date") != today:
+        t, c = msg
+        msg = (t, c.replace('</div>', '</div><div style="margin:6px 0;font-size:13px;color:%s">⚠️ 今天的看板自检没有跑（最近一次 %s），服务器可能出问题了</div>' % (WARN, esc(vf.get("t", "—"))), 1))
     try:                                         # 数据自检有问题：早报里提一句（2026-12-19）
         al = json.load(open(os.path.join(DATA, "meta.json"), encoding="utf-8")).get("alerts") or []
     except Exception:
