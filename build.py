@@ -187,8 +187,9 @@ def _sentinel():
         for r in tv:
             if n >= 10:
                 break
-            if m == "crypto" and g.is_stable(m, {"code": r["name"], "price": r.get("close"),
-                                                 "periods": {str(k): r.get(c) for k, c in g.PERF_COL.items()}}):
+            if m == "crypto" and (g.is_stable(m, {"code": r["name"], "price": r.get("close"),
+                                                  "periods": {str(k): r.get(c) for k, c in g.PERF_COL.items()}})
+                                  or (0.97 < (r.get("close") or 0) < 1.03 and abs(r.get(g.PERF_COL[d]) or 0) < 2)):   # 锚定 1 美元、TradingView 缺涨幅的稳定币
                 continue
             n += 1
             if r["tv"] in IGNORE:
