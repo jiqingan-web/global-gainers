@@ -959,6 +959,7 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
     nxt = [{"symbol": i["symbol"], "code": i["code"], "name": i["name"], "ret": round(i["ret"], 1), "rank": n,
             **({"approx": True} if i.get("approx") else {})}
            for n, i in enumerate(items[10:30], start=11)]     # 候补区：第 11~30 名（"约"值也保留并标注，原来直接删掉不补位）
+    others = [{"symbol": i["symbol"], "code": i["code"], "ret": round(i["ret"], 1)} for i in items[30:80]]   # 30 名外也留记录，给自检对账用
     items = items[:10]
     with ThreadPoolExecutor(max_workers=6) as ex:
         list(ex.map(lambda i: enrich(mkey, i), items))
@@ -975,7 +976,7 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
     out = {"market": mkey, "market_name": MARKETS[mkey]["name"], "days": days,
            "updated": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"),
            "universe": total, "checked": len(cands), "items": items[:10],
-           "dropped": dropped, "key": key, "next": nxt, "drops": drops, "breadth": ms.get("breadth"), "industries": ms.get("ind"),
+           "dropped": dropped, "key": key, "next": nxt, "drops": drops, "others": others, "breadth": ms.get("breadth"), "industries": ms.get("ind"),
            "note": " ".join(x for x in (RESEARCH_NOTE.get(mkey), NOTE_30 if days == 30 else None) if x)}
     cache_put(ck, out)
     return out

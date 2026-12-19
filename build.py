@@ -133,6 +133,10 @@ except Exception as e:
 
 # ---------- 自检哨兵（2026-12-19 审核后加：ANT 漏榜这类"看起来正常、其实错了"的问题，要让系统自己喊出来） ----------
 alerts = []
+try:        # 已人工核实、确认是对方数据错的：不再报警（每条写明核实日期和理由）
+    IGNORE = {k: v for k, v in json.load(open(os.path.join(ROOT, "sentinel_ignore.json"), encoding="utf-8")).items() if not k.startswith("_")}
+except Exception:
+    IGNORE = {}
 def _sentinel():
     for (m, d, ck), res in results.items():
         items, nxt, drops = res["items"], res.get("next", []), res.get("drops", [])
@@ -150,20 +154,23 @@ def _sentinel():
         except Exception as e:
             alerts.append("%s 对账失败：%s" % (name, repr(e)[:40])); continue
         seen = {i["symbol"] for i in items} | {x["symbol"] for x in nxt} | {x["symbol"] for x in drops}
-        mine = {i["symbol"]: i for i in items}
+        mine = {i["symbol"]: i for i in items + nxt + res.get("others", [])}
         n = 0
         for r in tv:
             if n >= 10:
                 break
-            if m == "crypto" and g.is_stable(m, {"code": r["name"], "price": r.get("close")}):
+            if m == "crypto" and g.is_stable(m, {"code": r["name"], "price": r.get("close"),
+                                                 "periods": {str(k): r.get(c) for k, c in g.PERF_COL.items()}}):
                 continue
             n += 1
-            if r["tv"] not in seen:
-                alerts.append("%s：TradingView 第 %d 名 %s（%+.0f%%）在我们这里下落不明" % (name, n, r["name"], r.get(g.PERF_COL[d]) or 0))
+            if r["tv"] in IGNORE:
+                continue
             it = mine.get(r["tv"])
             tvv = r.get(g.PERF_COL[d])
-            if it and tvv is not None and abs(it["ret"] - tvv) > max(40.0, 0.6 * abs(tvv)):
-                alerts.append("%s：%s 我们算 %+.0f%%、TradingView %+.0f%%，差太多" % (name, r["name"], it["ret"], tvv))
+            if r["tv"] not in seen and not it:
+                alerts.append("%s：TradingView 第 %d 名 %s（%+.0f%%）在我们这里下落不明" % (name, n, r["name"], tvv or 0))
+            elif it and tvv is not None and abs(it["ret"] - tvv) > max(40.0, 0.6 * abs(tvv)):
+                alerts.append("%s：%s 我们算 %+.0f%%、TradingView %+.0f%%，差太多（需人工核实谁对）" % (name, r["name"], it["ret"], tvv))
 try:
     _sentinel()
 except Exception as e:
