@@ -211,6 +211,8 @@ def ret_since(pts, days):
             base = (t, c)
         else:
             break
+    if base is None and pts[0][0] <= target + 3 * 86400:
+        base = pts[0]                       # 刚好上市约 N 天（晚 3 天以内）：用上市首日收盘当起点（2026-12-19 修：ANT 等新股被漏掉）
     if not base or base[1] <= 0:
         return None, None
     return (pts[-1][1] / base[1] - 1) * 100, base
