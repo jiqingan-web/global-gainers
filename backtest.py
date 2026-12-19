@@ -64,8 +64,28 @@ def yahoo5y(sym):
             time.sleep(1 + i)
     return []
 
+def binance5y(base):
+    """币安公开行情镜像（GitHub Actions 在美国也能用）翻页取约 5 年日线；2026-12-19 起加密回测改用它（Yahoo 只映射到 39 个币）"""
+    out, start = [], int((time.time() - 5 * 365 * 86400) * 1000)
+    for _ in range(3):
+        try:
+            d = g.http_json("https://data-api.binance.vision/api/v3/klines?symbol=%sUSDT&interval=1d&limit=1000&startTime=%d" % (base, start), timeout=20)
+        except Exception:
+            break
+        if not d:
+            break
+        out += [(int(k[0] / 1000) // 86400, float(k[4])) for k in d]
+        if len(d) < 1000:
+            break
+        start = int(d[-1][0]) + 86400000
+    return out
+
 def load(mkey, rows):
     def one(r):
+        if mkey == "crypto":
+            pts = binance5y(r.get("base_currency") or r["name"][:-3])
+            if len(pts) > 300 and r.get("close") and abs(pts[-1][1] / r["close"] - 1) < 0.35:
+                return r["tv"], pts
         for sym in g.yahoo_symbol(mkey, r):
             pts = yahoo5y(sym)
             if len(pts) > 300 and r.get("close") and abs(pts[-1][1] / r["close"] - 1) < 0.35:
@@ -180,28 +200,33 @@ def run_market(mkey):
                 for t_, on in tg.items():
                     if on:
                         add(obs[(p, t_)], s)
-    def stats(lst):
+    def stats(lst, h=60):
         if len(lst) < 30:
             return {"n": len(lst)}
         vals = [v for _, v in lst]
         by = {}
         for k_, v in lst:
             by.setdefault(k_, []).append(v)
-        keys = list(by)
+        keys = sorted(by)
+        # 2026-12-19 审核：持有 h 天、每 5 天调仓 → 相邻调仓日的持有期重叠。按"连续 h/5 个调仓日"为一块整块重抽（分块自助法），
+        # 同时处理同一天多只股票相关和相邻样本重叠；原来只按单个调仓日重抽，区间偏窄、"显著"偏乐观。
+        B = max(1, h // 5)
+        blocks = [keys[i:i + B] for i in range(0, len(keys), B)]
         rnd = random.Random(42)
         boots = []
-        for _ in range(400):            # 按调仓日整块重抽样，处理同一天多只股票相关
+        for _ in range(400):
             sm = n_ = 0
-            for kk in (rnd.choice(keys) for _ in keys):
-                sm += sum(by[kk]); n_ += len(by[kk])
+            for blk in (rnd.choice(blocks) for _ in blocks):
+                for kk in blk:
+                    sm += sum(by[kk]); n_ += len(by[kk])
             boots.append(sm / n_)
         boots.sort()
         sv = sorted(vals)
         return {"n": len(vals), "dates": len(keys), "mean": round(sum(vals) / len(vals) * 100, 2),
                 "med": round(sv[len(sv) // 2] * 100, 2), "win": round(100.0 * sum(1 for v in vals if v > 0) / len(vals), 1),
                 "lo": round(boots[10] * 100, 2), "hi": round(boots[389] * 100, 2)}
-    res = {str(p): {t_: {str(h): stats(obs[(p, t_)][h]) for h in HS} for t_ in TAGS} for p in PERIODS}
-    res["rs90"] = {str(h): stats(rs90[h]) for h in HS}
+    res = {str(p): {t_: {str(h): stats(obs[(p, t_)][h], h) for h in HS} for t_ in TAGS} for p in PERIODS}
+    res["rs90"] = {str(h): stats(rs90[h], h) for h in HS}
     from datetime import date
     span = "%s ~ %s" % (date.fromordinal(ref[start] + 719163), date.fromordinal(ref[len(ref) - max(HS) - 2] + 719163))
     print(mkey, "完成", span, "%.0fs" % (time.time() - t0), flush=True)

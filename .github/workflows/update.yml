@@ -47,6 +47,7 @@ jobs:
       - name: 计算最新榜单
         run: python build.py
       - name: 推送每日简报到微信（每天一次）
+        continue-on-error: true
         env:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           FORCE_PUSH: ${{ inputs.push }}

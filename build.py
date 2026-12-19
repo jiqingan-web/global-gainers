@@ -71,7 +71,14 @@ if snap:
             old = json.load(open(path, encoding="utf-8"))
         except Exception:
             pass
-    old.update(snap)
+    # 2026-12-19 审核：原来按市场整体覆盖，当天最后一次运行部分失败会抹掉早些时候的榜单和 RS → 改为逐项合并，空的不覆盖
+    for m, sv in snap.items():
+        om = old.setdefault(m, {})
+        for k, v in sv.items():
+            if isinstance(v, dict) and isinstance(om.get(k), dict):
+                om[k].update({kk: vv for kk, vv in v.items() if vv})
+            elif v:
+                om[k] = v
     with open(path, "w", encoding="utf-8") as f:
         json.dump(old, f, ensure_ascii=False, separators=(",", ":"))
 
@@ -94,7 +101,7 @@ for ck in CAPS:
             continue
         tbl["lists"]["%s_%d" % (m, d)] = {"universe": res["universe"], "updated": res["updated"],
                                           "items": [{k: i.get(k) for k in KEEP if i.get(k) is not None} for i in res["items"]],
-                                          "next": res.get("next", [])}
+                                          "next": res.get("next", []), "drops": res.get("drops", [])}
     if tbl["lists"]:
         with open(os.path.join(OUT, "table_%s.json" % ck), "w", encoding="utf-8") as f:
             json.dump(tbl, f, ensure_ascii=False, separators=(",", ":"))

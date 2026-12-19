@@ -156,10 +156,10 @@ let D=null,st={ver:"hist",h:"60",ce:"enter300",se:"enter300"};
 try{Object.assign(st,JSON.parse(localStorage.getItem("rb_us")||"{}"))}catch(e){}
 const save=()=>{try{localStorage.setItem("rb_us",JSON.stringify(st))}catch(e){}};
 const f=(x,d=1)=>x==null?"–":(x>0?"+":"")+x.toFixed(d);
-const cls=s=>!s||s.mean==null?"ns":(s.lo>0?"pos":s.hi<0?"neg":"ns");
-function sig(s){if(!s||s.mean==null)return"";if(s.lo>0)return'<span class="sig p">显著正</span>';if(s.hi<0)return'<span class="sig n">显著负</span>';return""}
+const cls=s=>!s||s.mean==null?"ns":(s.lo>0&&(s.med??0)>0?"pos":s.hi<0?"neg":"ns");   /* 2026-12-19：显著正也要求中位数为正 */
+function sig(s){if(!s||s.mean==null)return"";if(s.lo>0&&(s.med??0)>0)return'<span class="sig p">显著正</span>';if(s.hi<0)return'<span class="sig n">显著负</span>';return""}
 function ciSvg(s,R){if(!s||s.mean==null)return"";const W=150,x=v=>Math.max(2,Math.min(W-2,(v+R)/(2*R)*W));
-  const c=s.lo>0?"var(--up)":s.hi<0?"var(--down)":"var(--mute)";
+  const c=s.lo>0&&(s.med??0)>0?"var(--up)":s.hi<0?"var(--down)":"var(--mute)";
   return `<svg class="ci" viewBox="0 0 ${W} 14" preserveAspectRatio="none"><line x1="${W/2}" x2="${W/2}" y1="0" y2="14" stroke="var(--grid)" stroke-width="1"/><line x1="${x(s.lo)}" x2="${x(s.hi)}" y1="7" y2="7" stroke="${c}" stroke-width="2" stroke-linecap="round"/><circle cx="${x(s.mean)}" cy="7" r="4" fill="${c}" stroke="var(--card)" stroke-width="2"/></svg>`}
 function cell(s,R){if(!s||s.mean==null)return`<td class="ns">${s&&s.n?"样本"+s.n:"–"}</td><td></td><td></td>`;
   return `<td class="${cls(s)}" title="中位数 ${f(s.med)}%，独立区块 ${s.blocks}">${f(s.mean)}%${sig(s)}<div class="note">[${f(s.lo)}, ${f(s.hi)}]</div></td><td>${ciSvg(s,R)}</td><td>${s.win}%</td>`}

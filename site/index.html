@@ -223,6 +223,7 @@ tr.det td{padding:0;background:var(--s2);text-align:left;white-space:normal;heig
 </div></nav>
 
 <div class="wrap">
+ <div id="warnbar" style="display:none;margin:0 0 10px;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,#d33 10%,transparent);font-size:13px;line-height:1.6"></div>
  <div class="note-top" id="btnote" style="display:none;margin:0 0 12px;padding:9px 13px;border-radius:10px;background:color-mix(in srgb,#e6a700 14%,transparent);border-left:4px solid #e6a700;font-size:13px;line-height:1.6"></div>
  <div class="brief" id="brief"></div>
  <div class="tools">
@@ -237,7 +238,7 @@ tr.det td{padding:0;background:var(--s2);text-align:left;white-space:normal;heig
  <div class="tbox"><table><thead id="th0"></thead><tbody id="tb"></tbody></table></div>
  <div class="legend">
   <span><b class="mv nw">NEW</b> 今日新上榜</span><span><b class="mv u">▲3</b> 较昨日名次</span>
-  <span>评分 0–10：回测表现 + 趋势质量 + 基本面 + 主题 − 风险</span>
+  <span>评分 0–10：除"该市场历史表现"一项外，都是<b>经验规则、未经回测</b>（趋势、基本面、主题加分，过热/低流动性扣分），只用来排序，不代表胜算</span>
   <span>历史胜算：同市场、同状态的信号，之后 60 个交易日相对全市场平均的超额收益——看<b>中位数和胜率</b>（平均数会被少数暴涨拉高）</span>
  </div>
  <div class="foot">
@@ -283,12 +284,13 @@ function stateOf(it){const s=it.sig||{},fh=s.from_high;
  if(has(it,"🔥")||has(it,"⚡")||has(it,"💧"))return"hot";
  if(fh!=null&&fh<=-0.25)return"weak";
  if(fh!=null&&fh>=-0.05&&(has(it,"🎯")||(s.rs||0)>=95))return"brk";
- if(fh!=null&&fh>-0.15&&(s.rs||0)>=90)return"pb";
+ if(fh!=null&&fh<=-0.05&&fh>-0.15&&(s.rs||0)>=90)return"pb";
  return"trk"}
-const ODDTAG={brk:"high",pb:"gong",hot:"hot",weak:"fall",trk:"top"};
+/* 2026-12-19 审核：原来按状态套用 high/gong/hot/fall 回测，但那些回测的定义和页面状态不是同一个（"不追高"显示"多数跑赢"）。
+   在回测按页面状态重新打标签之前，历史胜算一律显示"该市场此榜单整体"。 */
 function score(it,m,d,inLists){if(it.approx)return 0;let s=0;const e=bt(m,d,"top"),g=sigOf(e);
- if(g>0)s+=2;else if(g<0)s-=3;else if(e&&e.mean>0)s+=.5;
- if(has(it,"🎯"))s+=1.5;if(has(it,"📍"))s+=1.5;if(has(it,"🐎"))s+=2;if(has(it,"🆕"))s+=.5;
+ if(g>0)s+=2;else if(g<0)s-=3;else if(e&&e.mean>0&&!tailOnly(e))s+=.5;
+ {let mo=0;if(has(it,"🎯"))mo+=1.5;if(has(it,"📍"))mo+=1.5;if(has(it,"🐎"))mo+=2;s+=Math.min(2,mo)}if(has(it,"🆕"))s+=.5;   /* 2026-12-19：三项都是"动量强"，原来叠加最多 +5，合并封顶 +2 */
  if(((it.sig||{}).streak||0)>=5)s+=.5;
  if(has(it,"🔥"))s-=2;if(has(it,"⚡"))s-=2;if(has(it,"💧"))s-=3;if(has(it,"📉"))s-=1;
  s+=.5*Math.max(0,inLists-1);const f=it.fin||{};if((f.rev||0)>=20)s+=1;if((f.ni||0)>=50&&(f.ni_val||0)>0)s+=1;if((f.ni_val||0)<0)s-=.5;
@@ -307,7 +309,7 @@ function reasons(it,m,d,inLists){const why=[],wn=[],e=bt(m,d,"top"),g=sigOf(e),f
 /* ===== 组装行 ===== */
 function buildRows(d){const rows=[];M.forEach(m=>{const L=D.lists[m+"_"+d];if(!L)return;
   L.items.forEach((it,i)=>{const inLists=[30,90,120,180].filter(p=>(D.lists[m+"_"+p]||{items:[]}).items.some(x=>x.symbol===it.symbol)).length;
-   const st=stateOf(it);rows.push({m,d,it,rank:i+1,inLists,state:st,score:score(it,m,d,inLists),odds:bt(m,d,ODDTAG[st])})})});return rows}
+   const st=stateOf(it);rows.push({m,d,it,rank:i+1,inLists,state:st,score:score(it,m,d,inLists),odds:bt(m,d,"top")})})});return rows}
 
 /* ===== 视图状态 ===== */
 let V={m:"all",d:90,cap:"1e9",state:"all",q:"",w:"all",sort:"score",dir:-1,open:null};
@@ -348,12 +350,20 @@ const COLS=[
  ["涨幅","ret",r=>r.it.ret,"gb"],["30 / 90 / 180 天","p90",r=>(r.it.periods||{})["90"],"hide-m"],["走势","",null,"hide-m"],
  ["RS","rs",r=>(r.it.sig||{}).rs,"gb hide-m"],["距高点","fh",r=>(r.it.sig||{}).from_high,"hide-m"],
  ["营收同比","rev",r=>(r.it.fin||{}).rev,"gb hide-m"],["净利同比","ni",r=>(r.it.fin||{}).ni,"hide-m"],["市值","cap",r=>r.it.cap_usd,"hide-m"],
- ["历史胜算","odds",r=>r.odds&&r.odds.mean,"gb hide-m"],["信号","",null,"l hide-m"]];
+ ["历史胜算","odds",r=>r.odds&&r.odds.med,"gb hide-m"],["信号","",null,"l hide-m"]];
 function renderBtNote(){const el=$("#btnote");if(!BT||!BT.markets){el.style.display="none";return}
  const rs=M.map(m=>[m,bt(m,90,"top")]).filter(([,x])=>x&&x.n>=30);if(!rs.length){el.style.display="none";return}
  const negMed=rs.filter(([,x])=>(x.med??0)<0).length,lowWin=rs.filter(([,x])=>x.win<50).length,bad=rs.filter(([,x])=>sigOf(x)<0).map(([m])=>MN[m]);
- el.style.display="";el.innerHTML=`<b>历史检验</b>（90 天榜前十、次日买入、之后 60 个交易日，对比同市场平均）：${rs.length} 个市场里 ${negMed} 个中位数为负、${lowWin} 个胜率不到一半${bad.length?`；<b>${bad.join("、")}上榜后显著跑输</b>（偏反转）`:""}。这张表是<b>发现工具</b>，不是买入信号。`}
-function render(){renderBrief();renderBtNote();
+ el.style.display="";el.innerHTML=`<b>历史检验</b>（90 天榜前十、次日买入、之后 60 个交易日，对比同市场平均）：${rs.length} 个市场里 ${negMed} 个中位数为负、${lowWin} 个胜率不到一半${bad.length?`；<b>${bad.join("、")}上榜后显著跑输</b>（偏反转）`:""}。这张表是<b>发现工具</b>，不是买入信号。<span class="mu" style="font-size:12px">（回测 ${esc(BT.generated||"")}；股票池按今天市值选、有幸存者偏差；区间按持有期分块重抽）</span>`}
+let META=null;
+function renderWarn(){const el=$("#warnbar");const w=[];
+ if(META&&META.fail&&META.fail.length)w.push(`本次有 ${META.fail.length} 个榜单没算出来，显示的是上一版：${esc(META.fail.slice(0,6).join("、"))}${META.fail.length>6?" 等":""}`);
+ if(!BT||!BT.markets)w.push("历史回测数据没有加载，评分里的回测项和历史胜算暂时不可用");
+ else if(BT.generated){const age=(Date.now()-new Date(BT.generated+"T00:00:00+08:00"))/864e5;if(age>10)w.push(`历史回测已 ${Math.floor(age)} 天没更新（${BT.generated}）`)}
+ const L=D.lists[(V.m==="all"?"us":V.m)+"_"+V.d];const dr=(L&&L.drops)||[];
+ el.style.display=w.length||dr.length?"":"none";
+ el.innerHTML=w.map(x=>`<div>⚠️ ${x}</div>`).join("")+(dr.length?`<div class="mu" style="font-size:12px" data-tip="${esc(dr.map(x=>`${x.code}：${x.why}${x.tv!=null?`（TradingView ${pct(x.tv)}）`:""}`).join("<br>"))}">本榜有 ${dr.length} 只候选因数据原因没计入（多为上市不足 ${V.d} 天）·悬停查看</div>`:"")}
+function render(){renderBrief();renderBtNote();renderWarn();
  if(!Object.keys(D.lists).length){$("#tb").innerHTML=`<tr><td colspan="${COLS.length}" class="empty">正在加载最新数据…</td></tr>`;return}
  let rows=buildRows(V.d);
  if(V.m!=="all")rows=rows.filter(r=>r.m===V.m);
@@ -390,7 +400,7 @@ function render(){renderBrief();renderBtNote();
   if(isOpen){const [why,wn]=reasons(it,r.m,r.d,r.inLists);h+=`<tr class="det"><td colspan="${COLS.length}"><div class="det-in">
    <div class="det-chart"><h5>${r.d} 天走势 · 起点 ${esc(it.base_date||"")} → 今天　<span class="${it.ret<0?"dn":"up"} n" style="font-weight:700">${pct(it.ret)}</span>　现价 <b class="n">${px(it.price)}</b> ${esc(it.ccy||"")}</h5>${bigChart(it.spark)}</div>
    <div><h5>为什么在这里</h5><div class="why">${why.map(x=>`<div class="ok">${ic("check")}<span>${esc(x)}</span></div>`).join("")||'<div style="color:var(--t3)">没有明显加分项</div>'}${wn.map(x=>`<div class="wn">${ic("alert")}<span>${esc(x)}</span></div>`).join("")}</div>
-    <div class="btline"><b>状态：${st}</b> · ${stip}<br>${r.odds&&r.odds.mean!=null&&r.odds.n>=30?`历史上同类信号之后 60 天平均超额 <b class="${sigOf(r.odds)>0?"up":sigOf(r.odds)<0?"dn":""}">${pct(r.odds.mean)}</b>，胜率 ${r.odds.win}%（样本 ${r.odds.n}）`:"历史样本不足"}</div></div>
+    <div class="btline"><b>状态：${st}</b> · ${stip}<br>${r.odds&&r.odds.mean!=null&&r.odds.n>=30?`该市场此榜单历史上，上榜后 60 天相对平均：中位数 <b class="${sigOf(r.odds)>0?"up":sigOf(r.odds)<0?"dn":""}">${pct(r.odds.med)}</b>，胜率 ${r.odds.win}%，平均 ${pct(r.odds.mean)}${tailOnly(r.odds)?"（平均靠少数暴涨撑起）":""}（样本 ${r.odds.n}）`:"历史样本不足"}</div></div>
    <div><h5>公司${it.name_en?` · <span style="color:var(--t2)">${esc(it.name_en)}</span>`:""}</h5><div class="biz">${esc(it.biz||"暂无简介")}</div>${it.news&&it.news.title?`<a class="newsl" href="${esc(it.news.url)}" target="_blank">${ic("news")}<span>${esc(it.news.title)}<br><small style="color:var(--t3)">${esc(it.news.date)}</small></span></a>`:""}
     <a class="go" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(it.symbol)}" target="_blank">查看完整 K 线 ${ic("ext")}</a></div>
   </div></td></tr>`}
@@ -405,7 +415,7 @@ const get=u=>fetch("data/"+u+"?v="+Date.now(),{cache:"no-store"}).then(r=>{if(!r
 async function load(){D={lists:{}};render();
  try{const [t,rp,b]=await Promise.all([get("table_"+V.cap+".json"),R?Promise.resolve(R):get("report.json").catch(()=>null),BT?Promise.resolve(BT):get("backtest.json").catch(()=>null)]);
   D=t;R=rp;BT=b;THEMES=new Set(R?R.themes.map(x=>x.name):[]);
-  try{const mt=await get("meta.json");$("#upd").textContent="更新于 "+mt.updated.slice(5)+" 北京时间"}catch(e){}
+  try{const mt=await get("meta.json");META=mt;$("#upd").textContent="更新于 "+mt.updated.slice(5)+" 北京时间";renderWarn()}catch(e){}
  }catch(e){$("#tb").innerHTML=`<tr><td colspan="${COLS.length}" class="empty">数据加载失败，请刷新页面再试</td></tr>`;return}
  render()}
 load();

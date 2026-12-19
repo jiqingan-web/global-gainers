@@ -196,7 +196,7 @@ def radar_news():
         req = urllib.request.Request(RADAR + "themes.json", headers={"User-Agent": "Mozilla/5.0"})
         d = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
     except Exception as e:
-        print("热点雷达：没拿到 themes.json", repr(e)[:80]); return None, "", ""
+        print("热点雷达：没拿到 themes.json", repr(e)[:80]); return "FAIL", "", ""
     rd = d.get("date")
     last = open(RADAR_STATE).read().strip() if os.path.exists(RADAR_STATE) else ""
     if not rd or rd == last or not d.get("headline"):
@@ -237,7 +237,14 @@ def main():
     except Exception:
         report = None
     snaps = load_snaps()
-    rd, rhtml, rshort = radar_news()
+    try:
+        rd, rhtml, rshort = radar_news()
+    except Exception as e:                       # 雷达数据格式变了也不能拖垮整个更新
+        print("热点雷达解析失败：", repr(e)[:120]); rd, rhtml, rshort = "FAIL", "", ""
+    if rd == "FAIL":
+        if now.hour < 11 and not force:
+            print("热点雷达还没取到，11 点前每小时再试，先不推"); return
+        rd, rhtml, rshort = None, "", ""
     msg = weekly(table, snaps, report, today) if now.weekday() == 0 else daily(table, snaps, today, force or bool(rd))
     if msg and rd:                               # 合并成一条早报：雷达在上，涨幅榜在下
         t, c = msg
@@ -259,4 +266,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:                       # 推送失败不能让快照、网站部署跟着失败（2026-12-19 审核）
+        import traceback; traceback.print_exc()
