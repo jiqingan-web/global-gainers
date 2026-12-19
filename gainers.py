@@ -148,7 +148,7 @@ def yahoo_hist(sym):
             err = e
             if e.code == 404:
                 raise
-            time.sleep(0.6 * (i + 1))
+            time.sleep((4 if e.code == 429 else 0.6) * (i + 1))   # 被限流要多等（2026-12-19 审核：0.6 秒重试几乎必失败）
     if d is None:
         raise err
     res = d["chart"]["result"][0]
@@ -164,40 +164,84 @@ def yahoo_hist(sym):
             pts[-1] = (pts[-1][0], float(price))
     return pts
 
+def _close_time(open_ts):
+    """加密日线的时间戳是开盘时刻（UTC 0 点），收盘在 24 小时后；当天还没收盘的用现在（2026-12-19 审核：原来起点早算一天）"""
+    return min(int(open_ts) + 86399, int(time.time()))
+
+
 def binance_hist(base):
-    d = http_json("https://api.binance.com/api/v3/klines?symbol=%sUSDT&interval=1d&limit=400" % base)
-    return [(int(k[0] / 1000), float(k[4])) for k in d]
+    # api.binance.com 拒绝美国 IP（GitHub Actions 在美国）→ 用币安官方公开行情镜像 data-api.binance.vision
+    d = http_json("https://data-api.binance.vision/api/v3/klines?symbol=%sUSDT&interval=1d&limit=400" % base)
+    return [(_close_time(k[0] / 1000), float(k[4])) for k in d]
+
+
+def okx_hist(base):
+    out = []
+    after = ""
+    for _ in range(4):                                   # 每次最多 100 根，翻 4 页 ≈ 400 天
+        d = http_json("https://www.okx.com/api/v5/market/history-candles?instId=%s-USDT&bar=1Dutc&limit=100%s" % (base, after))
+        rows = d.get("data") or []
+        if not rows:
+            break
+        out += [(_close_time(int(k[0]) / 1000), float(k[4])) for k in rows]
+        after = "&after=%s" % rows[-1][0]
+    return sorted(out)
+
+
+def kraken_hist(base):
+    d = http_json("https://api.kraken.com/0/public/OHLC?pair=%sUSD&interval=1440" % base)
+    if d.get("error"):
+        raise ValueError(d["error"])
+    rows = next(v for k, v in d["result"].items() if k != "last")
+    return [(_close_time(k[0]), float(k[4])) for k in rows]
 
 def history(mkey, r):
-    key = "h:" + r["tv"]
+    """→ (pts, 数据源, 状态)。状态：ok / short（有数据但不到 5 根，多半是新股）/ fail（全部数据源都取不到）/ mismatch（价格对不上）。
+    2026-12-19 审核后：不再因为"单日 +200%/-75%"整条扔掉（会误杀真实暴涨股），改在算涨幅时和 TradingView 对照；
+    加密不再用 Yahoo 兜底极低价币（Yahoo 只有 6 位小数）。"""
+    key = "h3:" + r["tv"]
     v = cache_get(key, 600)
     if v is not None:
-        return v
+        return tuple(v)
     tries = []
     if mkey == "crypto":
         base = r.get("base_currency") or r["name"][:-3]
-        tries.append(("Binance", lambda: binance_hist(base)))
+        tries += [("Binance", lambda: binance_hist(base)), ("OKX", lambda: okx_hist(base)), ("Kraken", lambda: kraken_hist(base))]
     for s in yahoo_symbol(mkey, r):
         tries.append(("Yahoo", (lambda s=s: yahoo_hist(s))))
-    result = ([], None)
+    result, status = ([], None), "fail"
     for src, fn in tries:
         try:
             pts = fn()
         except Exception:
             continue
         pts = [p for p in pts if p[1] and p[1] > 0]
+        if mkey == "crypto":
+            if src == "Yahoo":
+                pts = [(_close_time(t) if t < time.time() - 86400 else t, c) for t, c in pts]
+                if pts and min(c for _, c in pts) < 1e-3:
+                    status = "imprecise"; continue          # Yahoo 价格只到 6 位小数，极低价币不可信
         if len(pts) < 5:
+            status = "short" if status == "fail" and pts else status
             continue
         close = r.get("close")
         if close and abs(pts[-1][1] / close - 1) > 0.3:   # 价格对不上 → 可能不是同一个标的
-            continue
-        if any(not (-0.75 < pts[i][1] / pts[i - 1][1] - 1 < 2.0) for i in range(1, len(pts))):
-            continue                                     # 单日 +200% / -75%：多半是合股拆股没复权
+            status = "mismatch"; continue
+        if mkey == "crypto" and result[0] and pts[0][0] >= result[0][0][0]:
+            continue                                     # 加密：已有更长历史的数据源，这个不要
+        result, status = (pts, src), "ok"
+        if mkey != "crypto" or pts[0][0] <= time.time() - 190 * 86400:
+            break                                        # 加密：某交易所上市晚（如 VVV）时，继续试别家，取历史最长的
+    out = (result[0], result[1], status)
+    cache_put(key, list(out))
+    return out
 
-        result = (pts, src)
-        break
-    cache_put(key, result)
-    return result
+
+def extreme_in(pts, start_ts):
+    """窗口内有没有单日 +200% / -75%（多半是合股拆股没复权，也可能是真暴涨）"""
+    seg = [c for t, c in pts if t >= start_ts - 3 * 86400]
+    return any(not (-0.75 < seg[i] / seg[i - 1] - 1 < 2.0) for i in range(1, len(seg)))
+
 
 def ret_since(pts, days):
     if not pts:
@@ -827,14 +871,14 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
         if v:
             return v
     if days == 120:
-        a, total = tv_scan(mkey, "Perf.3M", min_cap_usd, 45)
-        b, _ = tv_scan(mkey, "Perf.6M", min_cap_usd, 45)
+        a, total = tv_scan(mkey, "Perf.3M", min_cap_usd, 70)
+        b, _ = tv_scan(mkey, "Perf.6M", min_cap_usd, 70)
         seen, cands = set(), []
         for r in a + b:
             if r["tv"] not in seen:
                 seen.add(r["tv"]); cands.append(r)
     else:
-        cands, total = tv_scan(mkey, PERF_COL[days], min_cap_usd, 35)
+        cands, total = tv_scan(mkey, PERF_COL[days], min_cap_usd, 80)   # 原 35：TradingView 口径和我们差 1–3 天，排名会错位（ANT 排第 49 被挡掉）
     try:      # 昨天前 30 名的股票强制放回候选池，让它们的真实名次被算出来（避免“粗筛掉出 = 跌出榜外”的假象）
         _, s1 = _snap_before(1)
         prev = ((s1 or {}).get(mkey) or {})
@@ -850,36 +894,56 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
         pass
 
     def work(r):
-        pts, src = history(mkey, r)
+        pts, src, status = history(mkey, r)
         item = {"symbol": r["tv"], "code": r["name"], "name": r.get("description") or r["name"],
                 "price": r.get("close"), "ccy": r.get("currency") or MARKETS[mkey]["ccy"],
-                "src": src, "periods": {}, "_r": r, "_pts": pts}
+                "src": src, "periods": {}, "_r": r, "_pts": pts, "_status": status}
         cap = r.get("market_cap_basic") or r.get("market_cap_calc")
         if cap:
             item["cap_usd"] = cap / fx_rate(MARKETS[mkey]["ccy"]) if mkey != "crypto" else cap
+        # 只有"数据源取不到"才退回 TradingView 的数值；"有数据但太短"= 上市不足 N 天，按规则不进 N 天榜（2026-12-19 审核：LIS 上市 3 天进了 90 天榜）
+        can_fallback = (not pts) and status in ("fail", "mismatch") and mkey != "crypto"
+
+        def one(p):
+            v, base = ret_since(pts, p)
+            if v is not None and extreme_in(pts, base[0]) and p in PERF_COL:
+                tv = r.get(PERF_COL[p])                  # 窗口里有极端日：和 TradingView 对照，差太多就用它的数
+                if tv is not None and abs(v - tv) > max(30.0, 0.5 * abs(tv)):
+                    return tv, None, "extreme_tv"
+                return v, base, "extreme_ok"
+            if v is None and can_fallback and p in PERF_COL and r.get(PERF_COL[p]) is not None:
+                return r[PERF_COL[p]], None, "tv_fallback"
+            return v, base, None
+
         for p in (30, 90, 120, 180):
-            v, _ = ret_since(pts, p)
-            if v is None and p in PERF_COL and not pts and mkey != "crypto":
-                v = r.get(PERF_COL[p])       # 拿不到日线时退回 TradingView 的数值
-                if v is not None:
-                    item["approx"] = True
+            v, _, how = one(p)
             item["periods"][str(p)] = v
-        val, base = ret_since(pts, days)
+            if how in ("tv_fallback", "extreme_tv"):
+                item["approx"] = True
+        val, base, how = one(days)
         if val is not None:
             item["ret"] = val
-            item["base_date"] = datetime.fromtimestamp(base[0], timezone.utc).strftime("%Y-%m-%d")
-            item["base_price"] = base[1]
-            item["price"] = pts[-1][1]
-            seg = [c for t, c in pts if t >= base[0]]
-            step = max(1, len(seg) // 60)
-            item["spark"] = seg[::step] + ([seg[-1]] if (len(seg) - 1) % step else [])
-        elif not pts and mkey != "crypto" and days in PERF_COL and r.get(PERF_COL[days]) is not None:
-            item["ret"] = r[PERF_COL[days]]
-            item["approx"] = True
+            if how:
+                item["how"] = how
+            if base:
+                item["base_date"] = datetime.fromtimestamp(base[0], timezone.utc).strftime("%Y-%m-%d")
+                item["base_price"] = base[1]
+                item["price"] = pts[-1][1]
+                seg = [c for t, c in pts if t >= base[0]]
+                step = max(1, len(seg) // 60)
+                item["spark"] = seg[::step] + ([seg[-1]] if (len(seg) - 1) % step else [])
+            else:
+                item["approx"] = True
+        else:
+            item["drop"] = {"fail": "取不到日线", "short": "上市不足 %d 天" % days, "mismatch": "价格对不上",
+                            "imprecise": "价格精度不够", "ok": "上市不足 %d 天" % days}.get(status, status)
         return item
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         items = list(ex.map(work, cands))
+    drops = [{"symbol": i["symbol"], "code": i["code"], "why": i["drop"],
+              "tv": (lambda v: None if v is None else round(v, 1))(i["_r"].get(PERF_COL.get(days, "Perf.6M")))}
+             for i in items if i.get("ret") is None and "drop" in i and not is_stable(mkey, i)]
     items = [i for i in items if i.get("ret") is not None and not is_stable(mkey, i)]
     items.sort(key=lambda i: i["ret"], reverse=True)
     key = "%d_%d" % (days, int(min_cap_usd))
@@ -891,9 +955,10 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
         add_signals(mkey, i, i.get("_pts"), ms, key)
     dropped = dropped_from_hist(mkey, key, {i["symbol"] for i in items[:10]}, ms, items)
     for i in items:
-        i.pop("_pts", None)
-    nxt = [{"symbol": i["symbol"], "code": i["code"], "name": i["name"], "ret": round(i["ret"], 1), "rank": n}
-           for n, i in enumerate(items[10:30], start=11) if not i.get("approx")]     # 候补区：第 11~30 名
+        i.pop("_pts", None); i.pop("_status", None)
+    nxt = [{"symbol": i["symbol"], "code": i["code"], "name": i["name"], "ret": round(i["ret"], 1), "rank": n,
+            **({"approx": True} if i.get("approx") else {})}
+           for n, i in enumerate(items[10:30], start=11)]     # 候补区：第 11~30 名（"约"值也保留并标注，原来直接删掉不补位）
     items = items[:10]
     with ThreadPoolExecutor(max_workers=6) as ex:
         list(ex.map(lambda i: enrich(mkey, i), items))
@@ -910,7 +975,7 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
     out = {"market": mkey, "market_name": MARKETS[mkey]["name"], "days": days,
            "updated": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S"),
            "universe": total, "checked": len(cands), "items": items[:10],
-           "dropped": dropped, "key": key, "next": nxt, "breadth": ms.get("breadth"), "industries": ms.get("ind"),
+           "dropped": dropped, "key": key, "next": nxt, "drops": drops, "breadth": ms.get("breadth"), "industries": ms.get("ind"),
            "note": " ".join(x for x in (RESEARCH_NOTE.get(mkey), NOTE_30 if days == 30 else None) if x)}
     cache_put(ck, out)
     return out
