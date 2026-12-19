@@ -16,6 +16,12 @@
 - `report.py`：每日简报。`site/`：index（选股表）、sim（模拟买入）、report、theme、rank、method（方法说明，口径改了要同步改这里）。
 - `tests/`：边界测试（新股、极端日、极低价币、数据源失败、加密收盘时刻），`update.yml` 每小时先跑，不过就不更新网站。
 
+## 主题热力 2.0（2026-12-19，三个 agent 讨论后改版）
+- `heatx.py`（report.py 调用 → report.json 的 `heatx`）：收缩热度倍数（K=20 往市场平均拉）、二项 z、全球主题（合并 z≥3 且 ≥3 个市场 z≥1.5）、7 天趋势（N≥40、强势股变化≥3 只、近 5 天≥3 同向、且变化 ≥1.5 倍日波动）、阶段（共识/萌芽/拥挤/退潮/平淡，N<30 一律平淡）、领头股（market_scan 导出每行业 RS≥90 最强 5 只 + 真实 3 月涨幅 r90；HL 名单 12 小时缓存 history/hl_names.json）。
+- `site/theme.html`：总开关（各市场状态 + 热点雷达标普 200 日线）→ 一句话结论 → 四象限图 → 排行卡片 → 升温/降温（只列趋势成立的）→ 全表。
+- 每日快照只在各市场收盘状态下写入（build.py market_open），"较昨日"和趋势不再混入盘中数据。
+- 注意：快照 12-06 起才有，趋势只有约 2 周；没有证据表明有预测力，仍是发现工具。
+
 ## 运行
 - `update.yml` 由服务器 cron `37 * * * *` 用 `gh workflow run` 触发（GitHub 自带定时不可靠）。history 分支 = 快照、价格、模拟账本、回测结果，由 workflow 提交。
 - 本地试跑：`python3 -c "import gainers as g; print(g.top_list('us',30,1e9,fresh=True)['items'][:3])"`（只做少量请求）。

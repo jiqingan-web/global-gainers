@@ -62,7 +62,24 @@ for m in markets:
         except Exception as e:
             print("RS 快照失败", m, repr(e))
 
-# 今天的快照：每小时覆盖，当天最后一次运行的结果留下
+# 2026-12-19（主题热力审核）：快照只在各市场"收盘状态"下更新，避免把盘中数据当成当天收盘（美股原来是开盘后 1 小时的盘中值）
+from zoneinfo import ZoneInfo
+from datetime import datetime as _dt
+SESS = {"us": ("America/New_York", (9, 30), (16, 15)), "jp": ("Asia/Tokyo", (9, 0), (15, 45)),
+        "cn": ("Asia/Shanghai", (9, 15), (15, 15)), "hk": ("Asia/Hong_Kong", (9, 30), (16, 25)),
+        "kr": ("Asia/Seoul", (9, 0), (15, 45)), "tw": ("Asia/Taipei", (9, 0), (13, 45))}
+def market_open(m, now=None):
+    if m not in SESS:
+        return False                                   # 加密 24 小时：不限制
+    tz, a, b = SESS[m]
+    t = (now or _dt.now(ZoneInfo(tz))).astimezone(ZoneInfo(tz))
+    return t.weekday() < 5 and a <= (t.hour, t.minute) < b
+for m in list(snap):
+    if market_open(m):
+        print("快照：%s 正在交易，本次不写入当天快照" % m)
+        snap.pop(m)
+
+# 今天的快照：每小时覆盖，当天最后一次（收盘状态的）运行结果留下
 if snap:
     path = os.path.join(SNAP, today + ".json")
     old = {}

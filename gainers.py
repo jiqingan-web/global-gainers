@@ -642,9 +642,10 @@ def market_scan(mkey):
             av, cl = r.get("average_volume_30d_calc"), r.get("close")
             liq = av * cl / fx if av and cl else None
             groups = [r["industry.tr"]] if r.get("industry.tr") else []
-        syms[s] = {"rs": None if s not in rs_now else max(1, min(99, int(round(rs_now[s])))),
+        syms[s] = {"sym": s, "rs": None if s not in rs_now else max(1, min(99, int(round(rs_now[s])))),
                    "rs_y": None if s not in rs_y else max(1, min(99, int(round(rs_y[s])))),
                    "p30": pc["Perf.1M"].get(s), "p90": pc["Perf.3M"].get(s), "p180": pc["Perf.6M"].get(s),
+                   "r90": r.get("Perf.3M"),          # 真实 3 个月涨幅（%）；p30/p90/p180 是排名百分位
                    "hi": r.get("price_52_week_high"), "sma20": r.get("SMA20"), "close": r.get("close"),
                    "liq": liq, "name": r.get("description") or r.get("name"), "code": r.get("name"), "g": groups}
     n = len(rows) or 1
@@ -667,12 +668,16 @@ def market_scan(mkey):
         hot = sum(1 for x in xs if (x["rs"] or 0) >= 90)
         hot_y = sum(1 for x in xs if (x["rs_y"] or 0) >= 90)
         rss = sorted(x["rs"] for x in xs if x["rs"] is not None)
+        top = sorted((x for x in xs if (x["rs"] or 0) >= 90), key=lambda x: -(x["rs"] or 0))[:5]
         inds.append({"name": gname, "hot": hot, "hot_y": hot_y, "size": len(xs),
-                     "med": rss[len(rss) // 2] if rss else None})
-    ind_all = {i["name"]: [i["hot"], i["size"]] for i in inds}            # 所有行业（≥8 只）的强势股数/总数
+                     "med": rss[len(rss) // 2] if rss else None,
+                     "top": [{"sym": x["sym"], "code": x["code"], "name": x["name"], "rs": x["rs"],
+                              "r90": None if x.get("r90") is None else round(x["r90"], 1)} for x in top]})   # 主题热力：每个行业最强 5 只
+    ind_all = {i["name"]: [i["hot"], i["size"]] for i in inds}
+    ind_top = {i["name"]: i["top"] for i in inds if i["top"]}            # 所有行业（≥8 只）的强势股数/总数
     inds = [i for i in inds if i["hot"] >= 3]
     inds.sort(key=lambda i: (i["hot"] / i["size"], i["hot"]), reverse=True)   # 强势股占比（全市场平均约 10%）
-    res = {"syms": syms, "breadth": breadth, "ind": inds[:6], "ind_all": ind_all}
+    res = {"syms": syms, "breadth": breadth, "ind": [{k: v for k, v in i.items() if k != "top"} for i in inds[:6]], "ind_all": ind_all, "ind_top": ind_top}
     cache_put("ms:" + mkey, res)
     return res
 

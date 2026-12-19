@@ -192,6 +192,12 @@ def build_report(results, scans, history, bt, today):
                                            "new": [{"name": i["name"], "symbol": i["symbol"], "rank": now.index(i["symbol"]) + 1,
                                                     "ret": round(i["ret"], 1)} for i in new],
                                            "out": [{"name": x["name"], "symbol": x["symbol"], "prev": x["prev"], "now": x["now"]} for x in out]})
-    rep["heat"] = {m: (scans.get(m) or {}).get("ind_all", {}) for m in ORDER}     # 主题热力图用
+    rep["heat"] = {m: (scans.get(m) or {}).get("ind_all", {}) for m in ORDER}     # 主题热力图用（旧版）
+    try:                                   # 主题热力 2.0（2026-12-19）：收缩倍数、z、趋势、阶段、代表股
+        import heatx
+        hl = heatx.hl_names(os.path.join(os.path.dirname(os.path.abspath(__file__)), "history", "hl_names.json"))
+        rep["heatx"] = heatx.build(today, scans, history, hl)
+    except Exception as e:
+        rep["heatx_err"] = repr(e)[:200]
     rep["history_days"] = len(history)
     return rep
