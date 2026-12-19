@@ -246,6 +246,13 @@ def main():
             print("热点雷达还没取到，11 点前每小时再试，先不推"); return
         rd, rhtml, rshort = None, "", ""
     msg = weekly(table, snaps, report, today) if now.weekday() == 0 else daily(table, snaps, today, force or bool(rd))
+    try:                                         # 数据自检有问题：早报里提一句（2026-12-19）
+        al = json.load(open(os.path.join(DATA, "meta.json"), encoding="utf-8")).get("alerts") or []
+    except Exception:
+        al = []
+    if msg and al:
+        t, c = msg
+        msg = (t, c.replace('</div>', '</div><div style="margin:6px 0;color:%s;font-size:13px">⚠️ 动量罗盘数据自检发现 %d 个问题（如：%s），榜单可能不完整，网页顶部可查看。</div>' % (WARN, len(al), esc(al[0])), 1))
     if msg and rd:                               # 合并成一条早报：雷达在上，涨幅榜在下
         t, c = msg
         msg = ("早报 %s｜雷达：%s｜%s" % (today[5:], rshort, t.split("：", 1)[-1]),

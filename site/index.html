@@ -357,6 +357,7 @@ function renderBtNote(){const el=$("#btnote");if(!BT||!BT.markets){el.style.disp
  el.style.display="";el.innerHTML=`<b>历史检验</b>（90 天榜前十、次日买入、之后 60 个交易日，对比同市场平均）：${rs.length} 个市场里 ${negMed} 个中位数为负、${lowWin} 个胜率不到一半${bad.length?`；<b>${bad.join("、")}上榜后显著跑输</b>（偏反转）`:""}。这张表是<b>发现工具</b>，不是买入信号。<span class="mu" style="font-size:12px">（回测 ${esc(BT.generated||"")}；股票池按今天市值选、有幸存者偏差；区间按持有期分块重抽）</span>`}
 let META=null;
 function renderWarn(){const el=$("#warnbar");const w=[];
+ if(META&&META.alerts&&META.alerts.length)w.push(`<b>数据自检发现 ${META.alerts.length} 个问题</b>（本榜可能不完整）<span class="mu" style="font-size:12px" data-tip="${esc(META.alerts.join("<br>"))}"> · 悬停查看</span>`);
  if(META&&META.fail&&META.fail.length)w.push(`本次有 ${META.fail.length} 个榜单没算出来，显示的是上一版：${esc(META.fail.slice(0,6).join("、"))}${META.fail.length>6?" 等":""}`);
  if(!BT||!BT.markets)w.push("历史回测数据没有加载，评分里的回测项和历史胜算暂时不可用");
  else if(BT.generated){const age=(Date.now()-new Date(BT.generated+"T00:00:00+08:00"))/864e5;if(age>10)w.push(`历史回测已 ${Math.floor(age)} 天没更新（${BT.generated}）`)}

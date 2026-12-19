@@ -131,9 +131,50 @@ try:
 except Exception as e:
     import traceback; traceback.print_exc()
 
+# ---------- 自检哨兵（2026-12-19 审核后加：ANT 漏榜这类"看起来正常、其实错了"的问题，要让系统自己喊出来） ----------
+alerts = []
+def _sentinel():
+    for (m, d, ck), res in results.items():
+        items, nxt, drops = res["items"], res.get("next", []), res.get("drops", [])
+        name = "%s %d天 ≥%s" % (g.MARKETS[m]["name"], d, ck)
+        if len(items) < 10:
+            alerts.append("%s 前十只有 %d 个" % (name, len(items)))
+        chk = res.get("checked") or 0
+        if chk and len(drops) > 0.4 * chk:
+            alerts.append("%s 有 %d/%d 个候选因数据原因被丢弃" % (name, len(drops), chk))
+        if ck != "1e9" or d not in g.PERF_COL:
+            continue
+        # 对账：TradingView 自己排的前 10 名，每一只都必须在我们这里有下落（上榜/候补/丢弃并写明原因）
+        try:
+            tv, _ = g.tv_scan(m, g.PERF_COL[d], CAPS[ck], 12)
+        except Exception as e:
+            alerts.append("%s 对账失败：%s" % (name, repr(e)[:40])); continue
+        seen = {i["symbol"] for i in items} | {x["symbol"] for x in nxt} | {x["symbol"] for x in drops}
+        mine = {i["symbol"]: i for i in items}
+        n = 0
+        for r in tv:
+            if n >= 10:
+                break
+            if m == "crypto" and g.is_stable(m, {"code": r["name"], "price": r.get("close")}):
+                continue
+            n += 1
+            if r["tv"] not in seen:
+                alerts.append("%s：TradingView 第 %d 名 %s（%+.0f%%）在我们这里下落不明" % (name, n, r["name"], r.get(g.PERF_COL[d]) or 0))
+            it = mine.get(r["tv"])
+            tvv = r.get(g.PERF_COL[d])
+            if it and tvv is not None and abs(it["ret"] - tvv) > max(40.0, 0.6 * abs(tvv)):
+                alerts.append("%s：%s 我们算 %+.0f%%、TradingView %+.0f%%，差太多" % (name, r["name"], it["ret"], tvv))
+try:
+    _sentinel()
+except Exception as e:
+    alerts.append("自检本身出错：%s" % repr(e)[:60])
+if fail:
+    alerts.insert(0, "%d 个榜单本次没算出来" % len(fail))
+print("自检：%d 条" % len(alerts)); [print("  ", a) for a in alerts]
+
 with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
     json.dump({"updated": time.strftime("%Y-%m-%d %H:%M", time.gmtime(time.time() + 8 * 3600)),
-               "ok": ok, "fail": fail, "history_days": len(g.HISTORY)}, f, ensure_ascii=False)
+               "ok": ok, "fail": fail, "history_days": len(g.HISTORY), "alerts": alerts[:40]}, f, ensure_ascii=False)
 print("翻译统计", g.TR_STATS)
 print("done ok=%d fail=%d in %.0fs" % (ok, len(fail), time.time() - t0))
 sys.exit(1 if ok == 0 else 0)

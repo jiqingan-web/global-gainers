@@ -44,6 +44,8 @@ jobs:
         with:
           ref: history
           path: history
+      - name: 边界测试（新股/拆股/极低价币/数据源失败；不过就不更新网站）
+        run: python -m unittest discover -s tests
       - name: 计算最新榜单
         run: python build.py
       - name: 推送每日简报到微信（每天一次）
