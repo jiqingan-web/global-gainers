@@ -218,7 +218,7 @@ tr.det td{padding:0;background:var(--s2);text-align:left;white-space:normal;heig
 
 <nav class="nav"><div class="nav-in">
  <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="var(--acc)"/><circle cx="16" cy="16" r="9" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.6"/><path d="M16 16 22.5 9.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="m16 16-4 4" stroke="#fff" stroke-opacity=".55" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="16" r="2" fill="#fff"/></svg><div>动量罗盘<small>MOMENTUM COMPASS</small></div></div>
- <div class="navlinks"><a class="on" href="./">选股表</a><a href="report.html">每日简报</a><a href="theme.html">主题热力</a><a href="rank.html">排名突破研究</a><a href="method.html">方法说明</a></div>
+ <div class="navlinks"><a class="on" href="./">选股表</a><a href="report.html">每日简报</a><a href="theme.html">主题热力</a><a href="rank.html">排名突破研究</a><a href="sim.html">模拟买入</a><a href="method.html">方法说明</a></div>
  <div class="nav-r"><span class="live"><i></i><span id="upd"></span></span><button class="ib" id="th"></button></div>
 </div></nav>
 
@@ -356,6 +356,20 @@ function renderBtNote(){const el=$("#btnote");if(!BT||!BT.markets){el.style.disp
  const negMed=rs.filter(([,x])=>(x.med??0)<0).length,lowWin=rs.filter(([,x])=>x.win<50).length,bad=rs.filter(([,x])=>sigOf(x)<0).map(([m])=>MN[m]);
  el.style.display="";el.innerHTML=`<b>历史检验</b>（90 天榜前十、次日买入、之后 60 个交易日，对比同市场平均）：${rs.length} 个市场里 ${negMed} 个中位数为负、${lowWin} 个胜率不到一半${bad.length?`；<b>${bad.join("、")}上榜后显著跑输</b>（偏反转）`:""}。这张表是<b>发现工具</b>，不是买入信号。<span class="mu" style="font-size:12px">（回测 ${esc(BT.generated||"")}；股票池按今天市值选、有幸存者偏差；区间按持有期分块重抽）</span>`}
 let META=null;
+/* 模拟买入（2026-12-19）：存在本机浏览器 mc-sim-v1，sim.html 里看持仓和盈亏 */
+document.addEventListener("click",async e=>{const b=e.target.closest(".simbuy");if(!b)return;e.stopPropagation();
+ const box=b.closest(".simbar"),msg=box.querySelector(".simmsg"),m=b.dataset.m,sym=b.dataset.sym;
+ const row=buildRows(V.d).find(x=>x.m===m&&x.it.symbol===sym);if(!row){msg.textContent="找不到这只股票";return}
+ let S={orders:[]};try{S=JSON.parse(localStorage.getItem("mc-sim-v1")||"")||S}catch(err){}
+ if(S.orders.some(o=>o.sym===sym&&!o.closed)&&!confirm("已经模拟持有这只了，再买一笔？"))return;
+ let date=null,entry=row.it.price;
+ try{const ix=await get("px/index.json");const ds=(ix.days||{})[m]||[];date=ds[ds.length-1]||null;
+  if(date){const px=await get("px/"+m+"/"+date+".json");if(px[sym]&&px[sym][3])entry=px[sym][3]}}catch(err){}
+ if(!date)date=new Date().toISOString().slice(0,10);
+ const sl=parseFloat(box.querySelector(".simsl").value),tp=parseFloat(box.querySelector(".simtp").value);
+ S.orders.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),sym,code:row.it.code,name:row.it.name,m,ccy:row.it.ccy,
+  date,entry,amt:10000,stop:isNaN(sl)?null:-Math.abs(sl),take:isNaN(tp)?null:Math.abs(tp),added:new Date().toISOString()});
+ try{localStorage.setItem("mc-sim-v1",JSON.stringify(S));msg.innerHTML=`<span class="up">已买入 ${esc(row.it.code)} @ ${entry}（${date} 收盘价）</span>`}catch(err){msg.textContent="浏览器不允许保存（隐私模式？）"}});
 function renderWarn(){const el=$("#warnbar");const w=[];
  if(META&&META.alerts&&META.alerts.length)w.push(`<b>数据自检发现 ${META.alerts.length} 个问题</b>（本榜可能不完整）<span class="mu" style="font-size:12px" data-tip="${esc(META.alerts.join("<br>"))}"> · 悬停查看</span>`);
  if(META&&META.fail&&META.fail.length)w.push(`本次有 ${META.fail.length} 个榜单没算出来，显示的是上一版：${esc(META.fail.slice(0,6).join("、"))}${META.fail.length>6?" 等":""}`);
@@ -399,7 +413,12 @@ function render(){renderBrief();renderBtNote();renderWarn();
   <td class="gb hide-m">${odds(r.odds)}</td>
   <td class="l hide-m">${sigIcons(it)}</td></tr>`;
   if(isOpen){const [why,wn]=reasons(it,r.m,r.d,r.inLists);h+=`<tr class="det"><td colspan="${COLS.length}"><div class="det-in">
-   <div class="det-chart"><h5>${r.d} 天走势 · 起点 ${esc(it.base_date||"")} → 今天　<span class="${it.ret<0?"dn":"up"} n" style="font-weight:700">${pct(it.ret)}</span>　现价 <b class="n">${px(it.price)}</b> ${esc(it.ccy||"")}</h5>${bigChart(it.spark)}</div>
+   <div class="det-chart"><div class="simbar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px">
+     <button class="simbuy" data-sym="${esc(it.symbol)}" data-m="${r.m}" style="background:var(--acc);color:#fff;border:0;border-radius:8px;padding:5px 12px;font-size:13px;cursor:pointer">模拟买入 $1万</button>
+     <label style="font-size:12px;color:var(--t3)">止损 <input class="simsl" type="number" value="-5" step="1" style="width:52px"> %</label>
+     <label style="font-size:12px;color:var(--t3)">止盈 <input class="simtp" type="number" value="20" step="1" style="width:52px"> %</label>
+     <a href="sim.html" style="font-size:12px;color:var(--acc2)">查看模拟持仓 →</a><span class="simmsg" style="font-size:12px"></span></div>
+   <h5>${r.d} 天走势 · 起点 ${esc(it.base_date||"")} → 今天　<span class="${it.ret<0?"dn":"up"} n" style="font-weight:700">${pct(it.ret)}</span>　现价 <b class="n">${px(it.price)}</b> ${esc(it.ccy||"")}</h5>${bigChart(it.spark)}</div>
    <div><h5>为什么在这里</h5><div class="why">${why.map(x=>`<div class="ok">${ic("check")}<span>${esc(x)}</span></div>`).join("")||'<div style="color:var(--t3)">没有明显加分项</div>'}${wn.map(x=>`<div class="wn">${ic("alert")}<span>${esc(x)}</span></div>`).join("")}</div>
     <div class="btline"><b>状态：${st}</b> · ${stip}<br>${r.odds&&r.odds.mean!=null&&r.odds.n>=30?`该市场此榜单历史上，上榜后 60 天相对平均：中位数 <b class="${sigOf(r.odds)>0?"up":sigOf(r.odds)<0?"dn":""}">${pct(r.odds.med)}</b>，胜率 ${r.odds.win}%，平均 ${pct(r.odds.mean)}${tailOnly(r.odds)?"（平均靠少数暴涨撑起）":""}（样本 ${r.odds.n}）`:"历史样本不足"}</div></div>
    <div><h5>公司${it.name_en?` · <span style="color:var(--t2)">${esc(it.name_en)}</span>`:""}</h5><div class="biz">${esc(it.biz||"暂无简介")}</div>${it.news&&it.news.title?`<a class="newsl" href="${esc(it.news.url)}" target="_blank">${ic("news")}<span>${esc(it.news.title)}<br><small style="color:var(--t3)">${esc(it.news.date)}</small></span></a>`:""}

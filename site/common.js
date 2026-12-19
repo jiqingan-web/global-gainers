@@ -6,7 +6,7 @@
     sun: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     moon: '<svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
   };
-  const PAGES = [["./", "选股表"], ["report.html", "每日简报"], ["theme.html", "主题热力"], ["rank.html", "排名突破研究"], ["method.html", "方法说明"]];
+  const PAGES = [["./", "选股表"], ["report.html", "每日简报"], ["theme.html", "主题热力"], ["rank.html", "排名突破研究"], ["sim.html", "模拟买入"], ["method.html", "方法说明"]];
   window.mcNav = function (active) {
     const nav = document.createElement("nav");
     nav.className = "nav";

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>动量罗盘 · 模拟买入</title>
+<meta name="description" content="动量罗盘的模拟买入：自己点的模拟持仓，以及按规则每天自动买入榜单前十的实盘式记账">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="common.css">
+<style>
+.sim{max-width:1180px}
+.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:10px 0 14px}
+.cards .c{background:var(--s1);border:1px solid var(--line);border-radius:12px;padding:11px 13px}
+.cards .k{font-size:12px;color:var(--t3)}.cards .v{font-size:20px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
+.box{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+.box h2{font-size:16px;margin:0 0 4px}.box .sub{color:var(--t3);font-size:12.5px;line-height:1.7}
+.tw{overflow-x:auto}table.t{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.t th,.t td{padding:7px 8px;border-top:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.t th{color:var(--t3);font-weight:500;border-top:0}.t .l{text-align:left}
+.up{color:var(--up)}.dn{color:var(--down)}.mu{color:var(--t3)}
+.btn{border:1px solid var(--line);background:var(--s2);color:var(--t1);border-radius:8px;padding:4px 10px;font-size:12.5px;cursor:pointer}
+.btn:hover{border-color:var(--acc)}.btn.d{color:var(--down)}
+.tag{display:inline-block;border-radius:6px;padding:0 6px;font-size:11.5px;background:var(--s3);color:var(--t2)}
+.tag.sl{background:color-mix(in srgb,var(--down) 18%,transparent);color:var(--down)}.tag.tp{background:color-mix(in srgb,var(--up) 18%,transparent);color:var(--up)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.rules{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:900px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.rules{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap sim">
+  <div class="page-h"><h1>模拟买入</h1><span>不花真钱，先记账：看按自己的判断、或按榜单规则买，到底赚不赚</span></div>
+
+  <div class="box">
+    <h2>我的模拟</h2>
+    <div class="sub">在选股表点开任意一只，按「模拟买入 $1万」。按买入时的最新收盘价成交；之后每个交易日用当天最高/最低价判断止损止盈（同一天都碰到按先止损算，保守；跳空直接按开盘价成交）。
+      数据存在<b>这台设备的浏览器</b>里，换设备请用下面的导出/导入。价格每小时更新，只记上过榜的股票（约 250 天）。</div>
+    <div class="cards" id="mycards"></div>
+    <div class="row"><b style="font-size:13px">持仓</b></div>
+    <div class="tw"><table class="t" id="myopen"></table></div>
+    <div class="row" style="margin-top:14px"><b style="font-size:13px">已平仓</b></div>
+    <div class="tw"><table class="t" id="myclosed"></table></div>
+    <div class="row"><button class="btn" id="exp">导出</button><button class="btn" id="imp">导入</button><button class="btn d" id="clr">清空全部</button><input type="file" id="impf" accept=".json" style="display:none"></div>
+  </div>
+
+  <div class="box">
+    <h2>规则自动模拟 <span class="mu" style="font-size:12.5px;font-weight:400" id="since"></span></h2>
+    <div class="sub">每天北京时间 7 点后，自动把每个市场 <b>90 天榜（市值 ≥10 亿美元）前十</b>各买 1 万美元，两种玩法同时记账，同一玩法已持有的不重复买。
+      这是回测的"实盘版"：从开始那天往后真实记录，没有幸存者偏差和事后挑选。至少攒 3 个月再看结论。</div>
+    <div class="rules" id="rules"></div>
+    <div class="row" style="margin-top:12px"><b style="font-size:13px">最近平仓</b></div>
+    <div class="tw"><table class="t" id="autoclosed"></table></div>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+mcNav("sim.html");
+const esc = mcEsc, pct = mcPct, $ = s => document.querySelector(s);
+const KEY = "mc-sim-v1";
+let S = { orders: [] };
+try { S = JSON.parse(localStorage.getItem(KEY) || "") || S; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const usd = v => v == null ? "—" : (v >= 0 ? "+" : "−") + "$" + Math.abs(Math.round(v)).toLocaleString();
+const cls = v => v == null ? "mu" : v >= 0 ? "up" : "dn";
+const get = u => fetch("data/" + u + "?v=" + Date.now(), { cache: "no-store" }).then(r => { if (!r.ok) throw r.status; return r.json(); });
+const PX = {};
+async function day(m, d) { const k = m + "/" + d; if (!(k in PX)) PX[k] = await get("px/" + k + ".json").catch(() => ({})); return PX[k]; }
+
+/* 按日推进一笔持仓 */
+async function evalOrder(o, IDX) {
+  const days = ((IDX.days || {})[o.m] || []).filter(d => d > o.date && (!o.closed || d <= o.closed.date));
+  let last = o.entry, lastD = o.date, n = 0;
+  for (const d of days) {
+    const b = (await day(o.m, d))[o.sym]; if (!b || b[3] == null) continue;
+    n++; const [op, hi, lo, c] = b.map(x => x ?? b[3]);
+    if (o.stop != null && lo <= o.entry * (1 + o.stop / 100)) return { st: "止损", px: Math.min(op, o.entry * (1 + o.stop / 100)), d, n };
+    if (o.take != null && hi >= o.entry * (1 + o.take / 100)) return { st: "止盈", px: Math.max(op, o.entry * (1 + o.take / 100)), d, n };
+    last = c; lastD = d;
+  }
+  if (o.closed) return { st: "手动平仓", px: o.closed.px, d: o.closed.date, n };
+  return { st: "持有", px: last, d: lastD, n };
+}
+
+async function renderMine() {
+  let IDX = {}; try { IDX = await get("px/index.json"); } catch (e) {}
+  const rows = [];
+  for (const o of S.orders) rows.push({ o, r: await evalOrder(o, IDX) });
+  const open = rows.filter(x => x.r.st === "持有"), closed = rows.filter(x => x.r.st !== "持有");
+  const ret = x => x.r.px / x.o.entry - 1;
+  const fl = open.reduce((a, x) => a + ret(x) * x.o.amt, 0), real = closed.reduce((a, x) => a + ret(x) * x.o.amt, 0);
+  const wins = closed.filter(x => ret(x) > 0).length;
+  $("#mycards").innerHTML = [["持仓", open.length + " 笔"], ["投入", "$" + (open.reduce((a, x) => a + x.o.amt, 0)).toLocaleString()],
+    ["浮动盈亏", `<span class="${cls(fl)}">${usd(fl)}</span>`], ["已实现盈亏", `<span class="${cls(real)}">${usd(real)}</span>`],
+    ["已平仓胜率", closed.length ? Math.round(100 * wins / closed.length) + "%（" + closed.length + " 笔）" : "—"]]
+    .map(([k, v]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+  const head = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>涨跌</th><th>盈亏</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
+  $("#myopen").innerHTML = open.length ? head + open.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
+    <td>${x.o.date}</td><td>${x.o.entry}</td><td>${+x.r.px.toPrecision(6)}<div class="mu" style="font-size:11px">${x.r.d}</div></td>
+    <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td>
+    <td>${x.o.stop ?? "—"}% / +${x.o.take ?? "—"}%</td><td>${x.r.n}</td>
+    <td><button class="btn" data-close="${x.o.id}">按最新价平仓</button> <button class="btn d" data-del="${x.o.id}">删除</button></td></tr>`).join("")
+    : `<tr><td class="l mu">还没有持仓。去选股表点开一只股票，按「模拟买入 $1万」。</td></tr>`;
+  const head2 = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>卖出日</th><th>卖出价</th><th>原因</th><th>涨跌</th><th>盈亏</th><th></th></tr>`;
+  $("#myclosed").innerHTML = closed.length ? head2 + closed.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
+    <td>${x.o.date}</td><td>${x.o.entry}</td><td>${x.r.d}</td><td>${+x.r.px.toPrecision(6)}</td>
+    <td><span class="tag ${x.r.st === "止损" ? "sl" : x.r.st === "止盈" ? "tp" : ""}">${x.r.st}</span></td>
+    <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td>
+    <td><button class="btn d" data-del="${x.o.id}">删除</button></td></tr>`).join("") : `<tr><td class="l mu">还没有平仓记录。</td></tr>`;
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { if (confirm("删除这笔模拟记录？")) { S.orders = S.orders.filter(o => o.id !== b.dataset.del); save(); renderMine(); } });
+  document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => {
+    const x = open.find(y => y.o.id === b.dataset.close); if (!x) return;
+    x.o.closed = { px: x.r.px, date: x.r.d }; save(); renderMine(); });
+}
+
+async function renderAuto() {
+  let P; try { P = await get("paper.json"); } catch (e) { $("#rules").innerHTML = `<div class="mu">还没有自动模拟数据（每天北京 7 点后开始）。</div>`; return; }
+  $("#since").textContent = P.since ? "· 从 " + P.since + " 开始" : "";
+  const MK = ["all", "us", "crypto", "jp", "cn", "hk", "kr", "tw"];
+  $("#rules").innerHTML = ["A", "B"].map(r => `<div><b style="font-size:14px">玩法 ${r}</b> <span class="mu" style="font-size:12.5px">${esc(P.rules[r])}</span>
+    <div class="tw"><table class="t"><tr><th class="l">市场</th><th>持有</th><th>持仓平均</th><th>已平仓</th><th>平仓平均</th><th>胜率</th><th>合计盈亏</th></tr>${
+    MK.map(m => { const s = P.summary[r + "_" + m]; if (!s || (!s.open && !s.closed)) return "";
+      const tot = (s.open_pnl || 0) + (s.real_pnl || 0);
+      return `<tr><td class="l">${m === "all" ? "<b>全部</b>" : MN[m]}</td><td>${s.open}</td><td class="${cls(s.avg_open)}">${s.avg_open == null ? "—" : pct(s.avg_open)}</td>
+      <td>${s.closed}</td><td class="${cls(s.avg_closed)}">${s.avg_closed == null ? "—" : pct(s.avg_closed)}</td><td>${s.win == null ? "—" : s.win + "%"}</td>
+      <td class="${cls(tot)}">${usd(tot)}</td></tr>`; }).join("")}</table></div></div>`).join("");
+  const cl = (P.closed || []).slice(-40).reverse();
+  $("#autoclosed").innerHTML = cl.length ? `<tr><th class="l">玩法</th><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>卖出日</th><th>原因</th><th>涨跌</th></tr>` +
+    cl.map(p => { const r = p.exit / p.entry - 1; return `<tr><td class="l">${p.rule}</td><td class="l"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="l">${MN[p.m]}</td>
+    <td>${p.date}</td><td>${p.exit_date}</td><td><span class="tag ${p.why === "止损" ? "sl" : p.why === "止盈" ? "tp" : ""}">${p.why}</span></td><td class="${cls(r)}">${pct(r * 100)}</td></tr>`; }).join("")
+    : `<tr><td class="l mu">还没有平仓（玩法 A 要 60 个交易日后才第一次卖出）。</td></tr>`;
+}
+
+$("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" }));
+  a.download = "动量罗盘模拟-" + new Date().toISOString().slice(0, 10) + ".json"; a.click(); };
+$("#imp").onclick = () => $("#impf").click();
+$("#impf").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { try { const x = JSON.parse(t); if (x.orders) { S = x; save(); renderMine(); } } catch (err) { alert("文件格式不对"); } }); };
+$("#clr").onclick = () => { if (confirm("清空全部模拟记录？（建议先导出）")) { S = { orders: [] }; save(); renderMine(); } };
+renderMine(); renderAuto();
+</script>
+</body>
+</html>

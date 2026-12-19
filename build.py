@@ -131,6 +131,17 @@ try:
 except Exception as e:
     import traceback; traceback.print_exc()
 
+# ---------- 模拟买入：价格记录 + 规则自动模拟（2026-12-19） ----------
+paper_err = []
+try:
+    import paper
+    paper.px_capture(results)
+    paper.auto_sim(results)
+    paper.publish_px()
+except Exception as e:
+    import traceback; traceback.print_exc()
+    paper_err.append("模拟买入数据更新失败：%s" % repr(e)[:60])
+
 # ---------- 自检哨兵（2026-12-19 审核后加：ANT 漏榜这类"看起来正常、其实错了"的问题，要让系统自己喊出来） ----------
 alerts = []
 try:        # 已人工核实、确认是对方数据错的：不再报警（每条写明核实日期和理由）
@@ -177,6 +188,7 @@ except Exception as e:
     alerts.append("自检本身出错：%s" % repr(e)[:60])
 if fail:
     alerts.insert(0, "%d 个榜单本次没算出来" % len(fail))
+alerts += paper_err
 print("自检：%d 条" % len(alerts)); [print("  ", a) for a in alerts]
 
 with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
