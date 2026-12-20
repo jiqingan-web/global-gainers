@@ -102,9 +102,16 @@ def migrate():
         if m == "crypto":
             continue
         a, b = os.path.join(PXD, m, "2026-12-19.json"), os.path.join(PXD, m, "2026-12-18.json")
-        if os.path.exists(a) and not os.path.exists(b):
+        if not os.path.exists(a):
+            continue
+        if os.path.exists(b):                        # 两份都有：12-19 是周六记下的最终收盘，覆盖到 12-18 上再删掉
+            px = _load(b, {})
+            px.update({k: v for k, v in _load(a, {}).items() if v})
+            _save(b, px)
+            os.remove(a)
+        else:
             os.replace(a, b)
-            print("迁移：%s 价格 12-19 → 12-18（周六记下的周五收盘）" % m)
+        print("迁移：%s 价格 12-19 → 12-18（周六记下的周五收盘）" % m)
     ybench = {"us": "SPY", "jp": "1306.T", "cn": "510300.SS", "hk": "2800.HK", "kr": "069500.KS", "tw": "0050.TW", "crypto": "BTC-USD"}
     for m in SESS:                                   # 早于 12-20 的价格文件没有基准：用 Yahoo 当天收盘补上
         for f in sorted(glob.glob(os.path.join(PXD, m, "*.json"))):

@@ -67,5 +67,19 @@ class TestStale(unittest.TestCase):
             self.assertEqual(P.stale_markets(utc(2026, 12, 20, 12)), [])
 
 
+class TestMigrate(unittest.TestCase):
+    def test_merge_when_both_exist(self):
+        import tempfile, json
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "us"))
+        json.dump({"X": [1, 1, 1, 1], "AMEX:SPY": [5, 5, 5, 5]}, open(os.path.join(d, "us", "2026-12-18.json"), "w"))
+        json.dump({"X": [1, 2, 1, 2], "Y": [3, 3, 3, 3]}, open(os.path.join(d, "us", "2026-12-19.json"), "w"))
+        with mock.patch.object(P, "PXD", d), mock.patch.object(P, "PAPER", d), mock.patch.object(P.g, "yahoo_hist", lambda s: []):
+            P.migrate()
+        self.assertFalse(os.path.exists(os.path.join(d, "us", "2026-12-19.json")))
+        x = json.load(open(os.path.join(d, "us", "2026-12-18.json")))
+        self.assertEqual(x["X"], [1, 2, 1, 2]); self.assertIn("Y", x); self.assertIn("AMEX:SPY", x)
+
+
 if __name__ == "__main__":
     unittest.main()
