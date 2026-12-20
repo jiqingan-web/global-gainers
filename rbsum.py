@@ -131,7 +131,7 @@ def attach(rb_path, out_path, hist_path):
     except Exception:
         pass
     gen = D.get("generated", "")
-    if gen not in H:
+    if H.get(gen) != S["grades"]:                     # 同一天重算也覆盖
         H[gen] = S["grades"]
         H = dict(sorted(H.items())[-12:])
         os.makedirs(os.path.dirname(hist_path), exist_ok=True)
