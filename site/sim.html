@@ -35,7 +35,9 @@
   <div class="box">
     <h2>我的模拟</h2>
     <div class="sub">在选股表点开任意一只，按「模拟买入 $1万」。按买入时的最新收盘价成交；之后每个交易日用当天最高/最低价判断止损止盈（同一天都碰到按先止损算，保守；跳空直接按开盘价成交）。
-      数据存在<b>这台设备的浏览器</b>里，换设备请用下面的导出/导入。价格每小时更新，只记上过榜的股票（约 250 天）。</div>
+      收益<b>扣往返成本</b>（美股 0.2%、A股/港股/韩股 0.6%、台股 0.8%、加密 0.4%），并对照<b>同期该市场指数基金</b>（美股 SPY、日本 TOPIX ETF、A股沪深 300 ETF、港股盈富、韩国 KODEX 200、台股 0050、加密 BTC）——<b>主要看"超额"</b>。
+      价格每小时更新：交易时段显示"盘中"，收盘后定格；周末和节假日没有新价格。数据存在<b>这台设备的浏览器</b>里，换设备请用导出/导入。</div>
+    <div class="sub" id="pxst" style="margin-top:4px"></div>
     <div class="cards" id="mycards"></div>
     <div class="row"><b style="font-size:13px">持仓</b></div>
     <div class="tw"><table class="t" id="myopen"></table></div>
@@ -46,9 +48,12 @@
 
   <div class="box">
     <h2>规则自动模拟 <span class="mu" style="font-size:12.5px;font-weight:400" id="since"></span></h2>
-    <div class="sub">每天北京时间 7 点后，自动把每个市场 <b>90 天榜（市值 ≥10 亿美元）前十</b>各买 1 万美元，两种玩法同时记账，同一玩法已持有的不重复买。
+    <div class="sub">每天北京时间 7 点后，自动把每个市场 <b>90 天榜（市值 ≥10 亿美元）前十</b>各买 1 万美元，两种玩法同时记账，同一玩法已持有的不重复买；<b>该市场有新交易日才开新仓</b>（周末、节假日不开），A股和台股涨停买不进的跳过；收益扣成本、对照同期指数。
       这是回测的"实盘版"：从开始那天往后真实记录，没有幸存者偏差和事后挑选。至少攒 3 个月再看结论。</div>
     <div class="rules" id="rules"></div>
+    <div class="row" style="margin-top:12px"><b style="font-size:13px">持仓（玩法 B，含最新价）</b></div>
+    <div class="tw"><table class="t" id="autoopen"></table></div>
+    <div class="sub" id="autoskip" style="margin-top:4px"></div>
     <div class="row" style="margin-top:12px"><b style="font-size:13px">最近平仓</b></div>
     <div class="tw"><table class="t" id="autoclosed"></table></div>
   </div>
@@ -69,43 +74,54 @@ async function day(m, d) { const k = m + "/" + d; if (!(k in PX)) PX[k] = await 
 
 /* 按日推进一笔持仓 */
 async function evalOrder(o, IDX) {
-  const days = ((IDX.days || {})[o.m] || []).filter(d => d > o.date && (!o.closed || d <= o.closed.date));
+  const all = (IDX.days || {})[o.m] || [], bsym = (IDX.bench || {})[o.m], cost = 2 * ((IDX.cost || {})[o.m] ?? 0.003);
+  const days = all.filter(d => d > o.date && (!o.closed || d <= o.closed.date));
+  const b0 = bsym ? ((await day(o.m, o.date))[bsym] || [])[3] : null;
+  const fin = async (r) => { const b1 = bsym && r.d ? ((await day(o.m, r.d))[bsym] || [])[3] : null;
+    r.net = r.px / o.entry - 1 - cost; r.bench = b0 && b1 ? b1 / b0 - 1 : null; r.ex = r.bench == null ? null : r.net - r.bench; return r; };
   let last = o.entry, lastD = o.date, n = 0;
+  const same = (await day(o.m, o.date))[o.sym];                // 买入当天的文件盘中还会更新：先用它
+  if (same && same[3] != null) last = same[3];
   for (const d of days) {
     const b = (await day(o.m, d))[o.sym]; if (!b || b[3] == null) continue;
     n++; const [op, hi, lo, c] = b.map(x => x ?? b[3]);
-    if (o.stop != null && lo <= o.entry * (1 + o.stop / 100)) return { st: "止损", px: Math.min(op, o.entry * (1 + o.stop / 100)), d, n };
-    if (o.take != null && hi >= o.entry * (1 + o.take / 100)) return { st: "止盈", px: Math.max(op, o.entry * (1 + o.take / 100)), d, n };
+    if (o.stop != null && lo <= o.entry * (1 + o.stop / 100)) return fin({ st: "止损", px: Math.min(op, o.entry * (1 + o.stop / 100)), d, n });
+    if (o.take != null && hi >= o.entry * (1 + o.take / 100)) return fin({ st: "止盈", px: Math.max(op, o.entry * (1 + o.take / 100)), d, n });
     last = c; lastD = d;
   }
-  if (o.closed) return { st: "手动平仓", px: o.closed.px, d: o.closed.date, n };
-  return { st: "持有", px: last, d: lastD, n };
+  if (o.closed) return fin({ st: "手动平仓", px: o.closed.px, d: o.closed.date, n });
+  const stt = (IDX.status || {})[o.m] || {};
+  return fin({ st: "持有", px: last, d: lastD, n, live: !!stt.live && o.m !== "crypto" && stt.day === lastD });
 }
 
 async function renderMine() {
   let IDX = {}; try { IDX = await get("px/index.json"); } catch (e) {}
+  const ST = IDX.status || {}, D = IDX.days || {};
+  document.getElementById("pxst").innerHTML = "价格截至：" + Object.keys(MN).filter(m => D[m]).map(m => `${MN[m]} <b>${(D[m].at(-1) || "").slice(5)}</b>${ST[m] && ST[m].live && m !== "crypto" ? "（盘中）" : ""}`).join(" · ");
   const rows = [];
   for (const o of S.orders) rows.push({ o, r: await evalOrder(o, IDX) });
   const open = rows.filter(x => x.r.st === "持有"), closed = rows.filter(x => x.r.st !== "持有");
-  const ret = x => x.r.px / x.o.entry - 1;
+  const ret = x => x.r.net;
   const fl = open.reduce((a, x) => a + ret(x) * x.o.amt, 0), real = closed.reduce((a, x) => a + ret(x) * x.o.amt, 0);
   const wins = closed.filter(x => ret(x) > 0).length;
-  $("#mycards").innerHTML = [["持仓", open.length + " 笔"], ["投入", "$" + (open.reduce((a, x) => a + x.o.amt, 0)).toLocaleString()],
+  const exs = rows.map(x => x.r.ex).filter(v => v != null), avgEx = exs.length ? exs.reduce((a, b) => a + b, 0) / exs.length : null;
+  $("#mycards").innerHTML = [["持仓", open.length + " 笔"], ["平均跑赢指数", avgEx == null ? "—" : `<span class="${cls(avgEx)}">${pct(avgEx * 100)}</span>`],
     ["浮动盈亏", `<span class="${cls(fl)}">${usd(fl)}</span>`], ["已实现盈亏", `<span class="${cls(real)}">${usd(real)}</span>`],
     ["已平仓胜率", closed.length ? Math.round(100 * wins / closed.length) + "%（" + closed.length + " 笔）" : "—"]]
     .map(([k, v]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
-  const head = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>涨跌</th><th>盈亏</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
+  const head = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>涨跌</th><th>盈亏</th><th>同期指数</th><th>超额</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
   $("#myopen").innerHTML = open.length ? head + open.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
-    <td>${x.o.date}</td><td>${x.o.entry}</td><td>${+x.r.px.toPrecision(6)}<div class="mu" style="font-size:11px">${x.r.d}</div></td>
+    <td>${x.o.date}</td><td>${x.o.entry}</td><td>${+x.r.px.toPrecision(6)}<div class="mu" style="font-size:11px">${x.r.d}${x.r.live ? " 盘中" : " 收盘"}</div></td>
     <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td>
+    <td class="mu">${x.r.bench == null ? "—" : pct(x.r.bench * 100)}</td><td class="${cls(x.r.ex)}">${x.r.ex == null ? "—" : pct(x.r.ex * 100)}</td>
     <td>${x.o.stop ?? "—"}% / +${x.o.take ?? "—"}%</td><td>${x.r.n}</td>
     <td><button class="btn" data-close="${x.o.id}">按最新价平仓</button> <button class="btn d" data-del="${x.o.id}">删除</button></td></tr>`).join("")
     : `<tr><td class="l mu">还没有持仓。去选股表点开一只股票，按「模拟买入 $1万」。</td></tr>`;
-  const head2 = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>卖出日</th><th>卖出价</th><th>原因</th><th>涨跌</th><th>盈亏</th><th></th></tr>`;
+  const head2 = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>卖出日</th><th>卖出价</th><th>原因</th><th>净收益</th><th>盈亏</th><th>超额</th><th></th></tr>`;
   $("#myclosed").innerHTML = closed.length ? head2 + closed.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
     <td>${x.o.date}</td><td>${x.o.entry}</td><td>${x.r.d}</td><td>${+x.r.px.toPrecision(6)}</td>
     <td><span class="tag ${x.r.st === "止损" ? "sl" : x.r.st === "止盈" ? "tp" : ""}">${x.r.st}</span></td>
-    <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td>
+    <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td><td class="${cls(x.r.ex)}">${x.r.ex == null ? "—" : pct(x.r.ex * 100)}</td>
     <td><button class="btn d" data-del="${x.o.id}">删除</button></td></tr>`).join("") : `<tr><td class="l mu">还没有平仓记录。</td></tr>`;
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { if (confirm("删除这笔模拟记录？")) { S.orders = S.orders.filter(o => o.id !== b.dataset.del); save(); renderMine(); } });
   document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => {
@@ -115,20 +131,26 @@ async function renderMine() {
 
 async function renderAuto() {
   let P; try { P = await get("paper.json"); } catch (e) { $("#rules").innerHTML = `<div class="mu">还没有自动模拟数据（每天北京 7 点后开始）。</div>`; return; }
-  $("#since").textContent = P.since ? "· 从 " + P.since + " 开始" : "";
-  const MK = ["all", "us", "crypto", "jp", "cn", "hk", "kr", "tw"];
+  $("#since").textContent = (P.since ? "· 从 " + P.since + " 开始" : "") + (P.updated ? " · 更新于 " + P.updated : "");
+  const MK = ["all", "us", "crypto", "jp", "cn", "hk", "kr", "tw"], f = v => v == null ? "—" : `<span class="${cls(v)}">${v >= 0 ? "+" : ""}${v}%</span>`;
   $("#rules").innerHTML = ["A", "B"].map(r => `<div><b style="font-size:14px">玩法 ${r}</b> <span class="mu" style="font-size:12.5px">${esc(P.rules[r])}</span>
-    <div class="tw"><table class="t"><tr><th class="l">市场</th><th>持有</th><th>持仓平均</th><th>已平仓</th><th>平仓平均</th><th>胜率</th><th>合计盈亏</th></tr>${
+    <div class="tw"><table class="t"><tr><th class="l">市场</th><th>持有</th><th>持仓平均</th><th>持仓超额</th><th>已平仓</th><th>平仓平均</th><th>平仓超额</th><th>胜率</th><th>跑赢指数</th></tr>${
     MK.map(m => { const s = P.summary[r + "_" + m]; if (!s || (!s.open && !s.closed)) return "";
-      const tot = (s.open_pnl || 0) + (s.real_pnl || 0);
-      return `<tr><td class="l">${m === "all" ? "<b>全部</b>" : MN[m]}</td><td>${s.open}</td><td class="${cls(s.avg_open)}">${s.avg_open == null ? "—" : pct(s.avg_open)}</td>
-      <td>${s.closed}</td><td class="${cls(s.avg_closed)}">${s.avg_closed == null ? "—" : pct(s.avg_closed)}</td><td>${s.win == null ? "—" : s.win + "%"}</td>
-      <td class="${cls(tot)}">${usd(tot)}</td></tr>`; }).join("")}</table></div></div>`).join("");
+      return `<tr><td class="l">${m === "all" ? "<b>全部</b>" : MN[m]}</td><td>${s.open}</td><td>${f(s.avg_open)}</td><td>${f(s.ex_open)}</td><td>${s.closed}</td><td>${f(s.avg_closed)}</td><td>${f(s.ex_closed)}</td><td>${s.win == null ? "—" : s.win + "%"}</td><td>${s.beat == null ? "—" : s.beat + "%"}</td></tr>`; }).join("")}</table></div></div>`).join("");
+  const op = (P.open || []).filter(p => p.rule === "B").sort((a, b) => (a.m > b.m) - (a.m < b.m) || (a.rank - b.rank));
+  $("#autoopen").innerHTML = op.length ? `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新价</th><th>净收益</th><th>同期指数</th><th>超额</th></tr>` +
+    op.map(p => { const now = p.last ?? p.now, d = p.last_date ?? p.now_date, net = p.net ?? (now ? now / p.entry - 1 - 2 * ((P.cost || {})[p.m] ?? 0.003) : null);
+      return `<tr><td class="l"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="l">${MN[p.m]}</td><td>${p.date}</td><td>${p.entry}</td>
+      <td>${now == null ? "—" : +(+now).toPrecision(6)}<div class="mu" style="font-size:11px">${d || ""}${p.now_live ? " 盘中" : d === p.date ? " 买入当日" : " 收盘"}</div></td>
+      <td class="${cls(net)}">${net == null ? "—" : pct(net * 100)}</td><td class="mu">${p.bench == null ? "—" : pct(p.bench * 100)}</td><td class="${cls(p.excess)}">${p.excess == null ? "—" : pct(p.excess * 100)}</td></tr>`; }).join("")
+    : `<tr><td class="l mu">没有持仓。</td></tr>`;
   const cl = (P.closed || []).slice(-40).reverse();
-  $("#autoclosed").innerHTML = cl.length ? `<tr><th class="l">玩法</th><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>卖出日</th><th>原因</th><th>涨跌</th></tr>` +
-    cl.map(p => { const r = p.exit / p.entry - 1; return `<tr><td class="l">${p.rule}</td><td class="l"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="l">${MN[p.m]}</td>
-    <td>${p.date}</td><td>${p.exit_date}</td><td><span class="tag ${p.why === "止损" ? "sl" : p.why === "止盈" ? "tp" : ""}">${p.why}</span></td><td class="${cls(r)}">${pct(r * 100)}</td></tr>`; }).join("")
+  $("#autoclosed").innerHTML = cl.length ? `<tr><th class="l">玩法</th><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>卖出日</th><th>原因</th><th>净收益</th><th>超额</th></tr>` +
+    cl.map(p => `<tr><td class="l">${p.rule}</td><td class="l"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="l">${MN[p.m]}</td>
+    <td>${p.date}</td><td>${p.exit_date}</td><td><span class="tag ${p.why === "止损" ? "sl" : p.why === "止盈" ? "tp" : ""}">${p.why}</span></td><td class="${cls(p.net)}">${p.net == null ? "—" : pct(p.net * 100)}</td><td class="${cls(p.excess)}">${p.excess == null ? "—" : pct(p.excess * 100)}</td></tr>`).join("")
     : `<tr><td class="l mu">还没有平仓（玩法 A 要 60 个交易日后才第一次卖出）。</td></tr>`;
+  const sk = P.skipped || [];
+  $("#autoskip").textContent = sk.length ? "涨停买不进、没买的：" + sk.slice(-10).map(x => `${MN[x.m]} ${x.code}（${x.date.slice(5)}）`).join("、") : "";
 }
 
 $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" }));

@@ -158,6 +158,11 @@ try:
 except Exception as e:
     import traceback; traceback.print_exc()
     paper_err.append("模拟买入数据更新失败：%s" % repr(e)[:60])
+try:
+    for m, day, want in paper.stale_markets():
+        paper_err.append("模拟买入：%s 最新价格停在 %s（应到 %s），≥2 个工作日没更新（节假日可忽略）" % (m, day, want))
+except Exception as e:
+    paper_err.append("模拟买入价格新鲜度检查出错：%s" % repr(e)[:60])
 
 # ---------- 自检哨兵（2026-12-19 审核后加：ANT 漏榜这类"看起来正常、其实错了"的问题，要让系统自己喊出来） ----------
 alerts = []
