@@ -443,8 +443,9 @@ def speed_study(events, R, tier, wide, dec, A, D, ref, iser):
                     terms[b][h][1].append((k, w[0] - COST - w[2]))
         early = lambda lst: [x for x in lst if ref[x[0]] < SPLIT_DATE]
         late = lambda lst: [x for x in lst if ref[x[0]] >= SPLIT_DATE]
-        tstat = {b: {str(h): {"mkt": stats(v[h][0], 60), "ctl": stats(v[h][1], 60),
-                              "p1": stats(early(v[h][1]), 60), "p2": stats(late(v[h][1]), 60)} for h in SP_HS}
+        # 区块长度 = 持有天数（2026-12-20 修：以前一律 60 天，120 天持有的重叠没去干净，区间偏窄）
+        tstat = {b: {str(h): {"mkt": stats(v[h][0], h), "ctl": stats(v[h][1], h),
+                              "p1": stats(early(v[h][1]), h), "p2": stats(late(v[h][1]), h)} for h in SP_HS}
                  for b, v in terms.items()}
         tbs = [tb for _, _, tb, _ in info]
         dist = {b: sum(1 for tb in tbs if speed_bucket(tb, cut) == b) for b in SP_BUCKETS}
@@ -484,9 +485,10 @@ def speed_study(events, R, tier, wide, dec, A, D, ref, iser):
             if not rows_:
                 continue
             avgH = float(np.mean([x[2] for x in rows_]))
+            BL = int(rule[3:]) if rule.startswith("fix") else 120      # 区块长度取最长持有，保守
             def summ(sub):
-                return {"mkt": stats([(x[0], x[3]) for x in sub], 60),
-                        "ctl": stats([(x[0], x[4]) for x in sub if x[4] is not None], 60)}
+                return {"mkt": stats([(x[0], x[3]) for x in sub], BL),
+                        "ctl": stats([(x[0], x[4]) for x in sub if x[4] is not None], BL)}
             p1 = [x for x in rows_ if ref[x[0]] < SPLIT_DATE]; p2 = [x for x in rows_ if ref[x[0]] >= SPLIT_DATE]
             mk = np.mean([x[3] for x in rows_])
             d = {"hold": round(avgH, 1), "all": summ(rows_), "p1": summ(p1), "p2": summ(p2),
@@ -503,9 +505,9 @@ def speed_study(events, R, tier, wide, dec, A, D, ref, iser):
                     if not w or np.isnan(w[1]):
                         continue
                     pair.append((k, ex - (w[0] - COST - w[1])))
-                d["vsfix"] = {"H": Hm, "all": stats(pair, 60),
-                              "p1": stats([x for x in pair if ref[x[0]] < SPLIT_DATE], 60),
-                              "p2": stats([x for x in pair if ref[x[0]] >= SPLIT_DATE], 60)}
+                d["vsfix"] = {"H": Hm, "all": stats(pair, BL),
+                              "p1": stats([x for x in pair if ref[x[0]] < SPLIT_DATE], BL),
+                              "p2": stats([x for x in pair if ref[x[0]] >= SPLIT_DATE], BL)}
             ks_ = np.array([x[0] for x in rows_]); js_ = np.array([x[1] for x in rows_]); hs_ = np.array([x[2] for x in rows_])
             sim = simulate(ks_, js_, D, tier, ref, iser, holds=hs_)
             d["strat"] = {k_: v for k_, v in sim.items() if k_ != "yearly"} if sim else {}
@@ -560,9 +562,13 @@ def simulate(ks, js, D, tier, ref, iser, holds=None):
         yearly[y][0] *= 1 + port[i]; yearly[y][1] *= 1 + bench_[i]
     sd = ex.std()
     tr = np.array(trades)
+    # t 值按不重叠的 HOLD 天区块算（2026-12-20 修：日度超额有自相关，直接 ×√天数 会高估）
+    nb = len(ex) // HOLD
+    bx = np.array([np.prod(1 + port[i * HOLD:(i + 1) * HOLD]) / np.prod(1 + bench_[i * HOLD:(i + 1) * HOLD]) - 1 for i in range(nb)])
+    tb = float(bx.mean() / bx.std(ddof=1) * np.sqrt(nb)) if nb > 2 and bx.std() > 0 else 0.0
     return {"ann": round((cp[-1] ** (1 / yrs) - 1) * 100, 1), "bench": round((cb[-1] ** (1 / yrs) - 1) * 100, 1),
             "spx": spx, "ir": round(float(ex.mean() / sd * np.sqrt(252)) if sd > 0 else 0, 2),
-            "t": round(float(ex.mean() / sd * np.sqrt(len(ex))) if sd > 0 else 0, 2),
+            "t": round(tb, 2), "t_daily": round(float(ex.mean() / sd * np.sqrt(len(ex))) if sd > 0 else 0, 2),
             "mdd": round(mdd * 100, 1), "invested": round(float((cn_ > 0).mean()) * 100, 1),
             "avg_n": round(float(cn_[cn_ > 0].mean()) if (cn_ > 0).any() else 0, 1),
             "trades": len(tr), "trade_med": round(float(np.median(tr)) * 100, 1),

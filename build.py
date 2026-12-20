@@ -104,9 +104,15 @@ import shutil
 if os.path.exists(bt):
     shutil.copy(bt, os.path.join(OUT, "backtest.json"))
 rb = os.path.join(ROOT, "history", "bt", "rankbt.json")    # 市值排名突破研究结果
-if os.path.exists(rb):
-    import shutil
-    shutil.copy(rb, os.path.join(OUT, "rankbt.json"))
+rb_alerts = []
+if os.path.exists(rb):                                     # 结论由 rbsum 按数据自动生成（不再手写）；分级变了就报警
+    try:
+        import rbsum
+        rb_alerts = rbsum.attach(rb, os.path.join(OUT, "rankbt.json"), os.path.join(ROOT, "history", "bt", "rbsum_hist.json"))
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        shutil.copy(rb, os.path.join(OUT, "rankbt.json"))
+        rb_alerts = ["排名研究结论生成失败：%s" % repr(e)[:60]]
 
 # 选股表用的整表数据：每档市值一个文件，含 7 个市场 × 4 个周期
 KEEP = ["symbol", "code", "name", "name_en", "ret", "price", "ccy", "biz", "tags", "sigtags", "sig", "fin", "cap_usd", "vol_usd",
@@ -211,7 +217,7 @@ except Exception as e:
     alerts.append("自检本身出错：%s" % repr(e)[:60])
 if fail:
     alerts.insert(0, "%d 个榜单本次没算出来" % len(fail))
-alerts += paper_err
+alerts += paper_err + rb_alerts
 print("自检：%d 条" % len(alerts)); [print("  ", a) for a in alerts]
 
 with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
