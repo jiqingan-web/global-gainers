@@ -116,7 +116,7 @@ async function renderMine() {
     .map(([k, v]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
   const head = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>涨跌</th><th>盈亏</th><th>同期指数</th><th>超额</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
   $("#myopen").innerHTML = open.length ? head + open.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
-    <td>${x.o.date}</td><td>${x.o.entry}</td><td>${+x.r.px.toPrecision(6)}<div class="mu" style="font-size:11px">${x.r.d}${x.r.live ? " 盘中" : " 收盘"}</div></td>
+    <td>${x.o.date}</td><td>${x.o.entry}</td><td>${+x.r.px.toPrecision(6)}<div class="mu" style="font-size:11px">${x.r.d}${x.r.live ? " 盘中" : x.r.d === x.o.date && !x.o.closed ? " 买入后还没开盘" : " 收盘"}</div></td>
     <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td>
     <td class="mu">${x.r.bench == null ? "—" : pct(x.r.bench * 100)}</td><td class="${cls(x.r.ex)}">${x.r.ex == null ? "—" : pct(x.r.ex * 100)}</td>
     <td>${x.o.stop ?? "—"}% / +${x.o.take ?? "—"}%</td><td>${x.r.n}</td>
@@ -146,7 +146,7 @@ async function renderAuto() {
   $("#autoopen").innerHTML = op.length ? `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新价</th><th>净收益</th><th>同期指数</th><th>超额</th></tr>` +
     op.map(p => { const now = p.last ?? p.now, d = p.last_date ?? p.now_date, net = p.net ?? (now ? now / p.entry - 1 - 2 * ((P.cost || {})[p.m] ?? 0.003) : null);
       return `<tr><td class="l"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="l">${MN[p.m]}</td><td>${p.date}</td><td>${p.entry}</td>
-      <td>${now == null ? "—" : +(+now).toPrecision(6)}<div class="mu" style="font-size:11px">${d || ""}${p.now_live ? " 盘中" : d === p.date ? " 买入当日" : " 收盘"}</div></td>
+      <td>${now == null ? "—" : +(+now).toPrecision(6)}<div class="mu" style="font-size:11px">${d || ""}${p.now_live ? " 盘中" : d === p.date ? " 买入后还没开盘" : " 收盘"}</div></td>
       <td class="${cls(net)}">${net == null ? "—" : pct(net * 100)}</td><td class="mu">${p.bench == null ? "—" : pct(p.bench * 100)}</td><td class="${cls(p.excess)}">${p.excess == null ? "—" : pct(p.excess * 100)}</td></tr>`; }).join("")
     : `<tr><td class="l mu">没有持仓。</td></tr>`;
   const cl = (P.closed || []).slice(-40).reverse();
