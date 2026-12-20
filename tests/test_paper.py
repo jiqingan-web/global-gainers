@@ -80,6 +80,18 @@ class TestMigrate(unittest.TestCase):
         x = json.load(open(os.path.join(d, "us", "2026-12-18.json")))
         self.assertEqual(x["X"], [1, 2, 1, 2]); self.assertIn("Y", x); self.assertIn("AMEX:SPY", x)
 
+    def test_fake_stop_restored(self):
+        import tempfile, json
+        d = tempfile.mkdtemp()
+        led = {"open": [], "closed": [{"rule": "B", "m": "us", "sym": "X", "date": "2026-12-18", "entry": 10, "exit": 9.5, "exit_date": "2026-12-19", "why": "止损"},
+                                       {"rule": "B", "m": "crypto", "sym": "C", "date": "2026-12-19", "entry": 10, "exit": 9.5, "exit_date": "2026-12-20", "why": "止损"}]}
+        json.dump(led, open(os.path.join(d, "ledger.json"), "w"))
+        with mock.patch.object(P, "PXD", d), mock.patch.object(P, "PAPER", d):
+            P.migrate()
+        x = json.load(open(os.path.join(d, "ledger.json")))
+        self.assertEqual([p["sym"] for p in x["open"]], ["X"]); self.assertNotIn("exit", x["open"][0])
+        self.assertAlmostEqual(x["closed"][0]["net"], -0.054)            # 加密那笔是真止损，补净收益
+
 
 if __name__ == "__main__":
     unittest.main()

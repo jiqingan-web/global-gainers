@@ -136,9 +136,17 @@ def migrate():
         for x in led.get("open", []) + led.get("closed", []):
             if x.get("m") != "crypto" and x.get("date") == "2026-12-19":
                 x["date"] = "2026-12-18"; n += 1
+        back = [x for x in led.get("closed", []) if x.get("m") != "crypto" and x.get("exit_date") == "2026-12-19"]
+        for x in back:                               # 用同一天（周五）的最低价判了收盘买入的止损 → 假止损，恢复持仓
+            led["closed"].remove(x)
+            led["open"].append({k: v for k, v in x.items() if k not in ("exit", "exit_date", "why", "days", "net", "bench", "excess")})
+            n += 1
+        for x in led.get("closed", []):              # 老记录没有净收益：补上（没基准就不算超额）
+            if x.get("net") is None and x.get("exit") and x.get("entry"):
+                x["net"] = round(x["exit"] / x["entry"] - 1 - 2 * COST.get(x["m"], 0.003), 5); n += 1
         if n:
             _save(p, led)
-            print("迁移：账本 %d 笔买入日期 12-19 → 12-18" % n)
+            print("迁移：账本修正 %d 处（日期 12-19→12-18、假止损恢复、补净收益）" % n)
 
 
 def px_capture(results):
