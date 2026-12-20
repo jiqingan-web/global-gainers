@@ -65,6 +65,11 @@ const esc = mcEsc, pct = mcPct, $ = s => document.querySelector(s);
 const KEY = "mc-sim-v1";
 let S = { orders: [] };
 try { S = JSON.parse(localStorage.getItem(KEY) || "") || S; } catch (e) {}
+// 12-20 修正：周六 12-19 买入的股票其实是周五 12-18 收盘价（加密不动）
+if ((S.orders || []).some(o => o.m !== "crypto" && o.date === "2026-12-19")) {
+  S.orders.forEach(o => { if (o.m !== "crypto" && o.date === "2026-12-19") o.date = "2026-12-18"; });
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 const usd = v => v == null ? "—" : (v >= 0 ? "+" : "−") + "$" + Math.abs(Math.round(v)).toLocaleString();
 const cls = v => v == null ? "mu" : v >= 0 ? "up" : "dn";
