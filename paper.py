@@ -302,10 +302,24 @@ def publish(led):
     """→ site/data/paper.json：每种玩法 × 每个市场的汇总（平均净收益、平均超额、胜率）+ 持仓（带最新价）/平仓"""
     st = _load(os.path.join(PXD, "_status.json"), {})
     lp = {m: latest_px(m) for m in g.MARKETS}
+    def slim(p):
+        x = {k: p.get(k) for k in ("rule", "m", "sym", "code", "name", "rank", "ret90", "date", "entry", "last", "last_date",
+                                   "days", "exit", "exit_date", "why", "net", "bench", "excess")}
+        if "exit" not in p:                              # 持仓：永远给最新价（哪怕还没有买入后的新交易日）
+            day, px = lp.get(p["m"], (None, {}))
+            b = px.get(p["sym"])
+            if b and b[3]:
+                x["now"], x["now_date"] = b[3], day
+                x["now_live"] = bool((st.get(p["m"]) or {}).get("live")) and p["m"] != "crypto" and day == (st.get(p["m"]) or {}).get("day")
+                if x.get("net") is None and day == p["date"]:   # 还在买入当天：按最新价算，指数同日不变
+                    x["net"] = round(b[3] / p["entry"] - 1 - 2 * COST.get(p["m"], 0.003), 5)
+                    x["bench"], x["excess"] = 0.0, x["net"]
+        return x
+    OPEN = [slim(p) for p in led["open"]]
     summ = {}
     for rule in ("A", "B"):
         for m in list(g.MARKETS) + ["all"]:
-            op = [p for p in led["open"] if p["rule"] == rule and (m == "all" or p["m"] == m)]
+            op = [p for p in OPEN if p["rule"] == rule and (m == "all" or p["m"] == m)]
             cl = [p for p in led["closed"] if p["rule"] == rule and (m == "all" or p["m"] == m)]
             avg = lambda xs: round(100 * sum(xs) / len(xs), 2) if xs else None
             nc = [p["net"] for p in cl if p.get("net") is not None]
@@ -317,21 +331,11 @@ def publish(led):
                                          "beat": round(100 * sum(1 for x in xc if x > 0) / len(xc), 1) if xc else None,
                                          "avg_open": avg(no), "ex_open": avg(xo)}
 
-    def slim(p):
-        x = {k: p.get(k) for k in ("rule", "m", "sym", "code", "name", "rank", "ret90", "date", "entry", "last", "last_date",
-                                   "days", "exit", "exit_date", "why", "net", "bench", "excess")}
-        if "exit" not in p:                              # 持仓：永远给最新价（哪怕还没有买入后的新交易日）
-            day, px = lp.get(p["m"], (None, {}))
-            b = px.get(p["sym"])
-            if b and b[3]:
-                x["now"], x["now_date"] = b[3], day
-                x["now_live"] = bool((st.get(p["m"]) or {}).get("live")) and p["m"] != "crypto" and day == (st.get(p["m"]) or {}).get("day")
-        return x
     _save(os.path.join(OUT, "paper.json"), {"updated": time.strftime("%Y-%m-%d %H:%M", time.gmtime(time.time() + 8 * 3600)),
                                             "since": min([p["opened"] for p in led["open"] + led["closed"]] or [""]),
                                             "rules": {"A": "照回测：持有 60 个交易日", "B": "照纪律：−5% 止损 / +20% 止盈，最长 60 个交易日"},
                                             "cost": COST, "bench": BENCH, "status": st,
-                                            "summary": summ, "open": [slim(p) for p in led["open"]],
+                                            "summary": summ, "open": OPEN,
                                             "closed": [slim(p) for p in sorted(led["closed"], key=lambda p: p.get("exit_date") or "")[-300:]],
                                             "skipped": led.get("skipped", [])[-50:]})
 
