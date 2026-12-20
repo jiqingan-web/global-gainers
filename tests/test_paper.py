@@ -67,6 +67,23 @@ class TestStale(unittest.TestCase):
             self.assertEqual(P.stale_markets(utc(2026, 12, 20, 12)), [])
 
 
+class TestHL(unittest.TestCase):
+    def test_pick_max_volume_and_drop_mismatch(self):
+        import tempfile, json, io
+        resp = {"perpDexs": [None, {"name": "a"}, {"name": "b"}],
+                "a": [{"universe": [{"name": "a:ANT"}, {"name": "a:NVDA"}, {"name": "a:THIN"}]},
+                      [{"markPx": "151", "dayNtlVlm": "1e8"}, {"markPx": "140", "dayNtlVlm": "3e7"}, {"markPx": "10", "dayNtlVlm": "50"}]],
+                "b": [{"universe": [{"name": "b:ANT"}]}, [{"markPx": "160", "dayNtlVlm": "1e6"}]]}
+        def fake(req, timeout=0):
+            b = json.loads(req.data); return io.BytesIO(json.dumps(resp["perpDexs"] if b["type"] == "perpDexs" else resp[b["dex"]]).encode())
+        d = tempfile.mkdtemp()
+        with mock.patch.object(P, "PXD", d), mock.patch("urllib.request.urlopen", fake):
+            out = P.hl_capture({"ANT": 155.0, "NVDA": 210.0, "THIN": 10.0})
+        self.assertEqual(out["px"]["ANT"][0], 151.0)        # 取成交额最大的那家
+        self.assertNotIn("NVDA", out["px"])                 # 和交易所差 >30%：对错了，丢掉
+        self.assertNotIn("THIN", out["px"])                 # 成交额太小
+
+
 class TestMigrate(unittest.TestCase):
     def test_merge_when_both_exist(self):
         import tempfile, json

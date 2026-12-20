@@ -36,7 +36,7 @@
     <h2>我的模拟</h2>
     <div class="sub">在选股表点开任意一只，按「模拟买入 $1万」。按买入时的最新收盘价成交；之后每个交易日用当天最高/最低价判断止损止盈（同一天都碰到按先止损算，保守；跳空直接按开盘价成交）。
       收益<b>扣往返成本</b>（美股 0.2%、A股/港股/韩股 0.6%、台股 0.8%、加密 0.4%），并对照<b>同期该市场指数基金</b>（美股 SPY、日本 TOPIX ETF、A股沪深 300 ETF、港股盈富、韩国 KODEX 200、台股 0050、加密 BTC）——<b>主要看"超额"</b>。
-      价格每小时更新：交易时段显示"盘中"，收盘后定格；周末和节假日没有新价格。数据存在<b>这台设备的浏览器</b>里，换设备请用导出/导入。</div>
+      "最新"= 交易所价格，每小时更新，交易时段标"盘中"，收盘后定格（周末交易所休市）。美股在 <b>Hyperliquid 永续、IBKR 周末盘</b>周末和盘后照常交易：HL 上有的美股另显示 <b>"HL 实时"</b>价——只供参考和提醒，<b>止损止盈仍按交易所价格判定</b>（周末盘成交薄、价差大）。数据存在<b>这台设备的浏览器</b>里，换设备请用导出/导入。</div>
     <div class="sub" id="pxst" style="margin-top:4px"></div>
     <div class="cards" id="mycards"></div>
     <div class="row"><b style="font-size:13px">持仓</b></div>
@@ -99,10 +99,18 @@ async function evalOrder(o, IDX) {
   return fin({ st: "持有", px: last, d: lastD, n, live: !!stt.live && o.m !== "crypto" && stt.day === lastD });
 }
 
+let HLP = {};
+function hlCell(m, code, entry, stop, take, H) {
+  const h = m === "us" && H && H.px ? H.px[code] : null;
+  if (!h) return `<span class="mu">—</span>`;
+  const r = h[0] / entry - 1, w = stop != null && h[0] <= entry * (1 + stop / 100) ? "已碰止损线" : take != null && h[0] >= entry * (1 + take / 100) ? "已碰止盈线" : "";
+  return `${+h[0].toPrecision(6)}<div style="font-size:11px" class="${cls(r)}">${pct(r * 100)}${w ? ` <b style="color:var(--warn)">${w}</b>` : ""}</div>`;
+}
 async function renderMine() {
   let IDX = {}; try { IDX = await get("px/index.json"); } catch (e) {}
   const ST = IDX.status || {}, D = IDX.days || {};
-  document.getElementById("pxst").innerHTML = "价格截至：" + Object.keys(MN).filter(m => D[m]).map(m => `${MN[m]} <b>${(D[m].at(-1) || "").slice(5)}</b>${ST[m] && ST[m].live && m !== "crypto" ? "（盘中）" : ""}`).join(" · ");
+  HLP = IDX.hl || {};
+  document.getElementById("pxst").innerHTML = (HLP.t ? `HL 实时价更新于 <b>${HLP.t.slice(5)}</b>（${Object.keys(HLP.px || {}).length} 只美股）· ` : "") + "交易所价格截至：" + Object.keys(MN).filter(m => D[m]).map(m => `${MN[m]} <b>${(D[m].at(-1) || "").slice(5)}</b>${ST[m] && ST[m].live && m !== "crypto" ? "（盘中）" : ""}`).join(" · ");
   const rows = [];
   for (const o of S.orders) rows.push({ o, r: await evalOrder(o, IDX) });
   const open = rows.filter(x => x.r.st === "持有"), closed = rows.filter(x => x.r.st !== "持有");
@@ -114,9 +122,10 @@ async function renderMine() {
     ["浮动盈亏", `<span class="${cls(fl)}">${usd(fl)}</span>`], ["已实现盈亏", `<span class="${cls(real)}">${usd(real)}</span>`],
     ["已平仓胜率", closed.length ? Math.round(100 * wins / closed.length) + "%（" + closed.length + " 笔）" : "—"]]
     .map(([k, v]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
-  const head = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>涨跌</th><th>盈亏</th><th>同期指数</th><th>超额</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
+  const head = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>HL 实时</th><th>涨跌</th><th>盈亏</th><th>同期指数</th><th>超额</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
   $("#myopen").innerHTML = open.length ? head + open.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
-    <td>${x.o.date}</td><td>${x.o.entry}</td><td>${+x.r.px.toPrecision(6)}<div class="mu" style="font-size:11px">${x.r.d}${x.r.live ? " 盘中" : x.r.d === x.o.date && !x.o.closed ? " 买入后还没开盘" : " 收盘"}</div></td>
+    <td>${x.o.date}</td><td>${x.o.entry}</td><td>${+x.r.px.toPrecision(6)}<div class="mu" style="font-size:11px">${x.r.d}${x.r.live ? " 盘中" : " 交易所收盘"}</div></td>
+    <td>${hlCell(x.o.m, x.o.code, x.o.entry, x.o.stop, x.o.take, HLP)}</td>
     <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td>
     <td class="mu">${x.r.bench == null ? "—" : pct(x.r.bench * 100)}</td><td class="${cls(x.r.ex)}">${x.r.ex == null ? "—" : pct(x.r.ex * 100)}</td>
     <td>${x.o.stop ?? "—"}% / +${x.o.take ?? "—"}%</td><td>${x.r.n}</td>
@@ -143,10 +152,11 @@ async function renderAuto() {
     MK.map(m => { const s = P.summary[r + "_" + m]; if (!s || (!s.open && !s.closed)) return "";
       return `<tr><td class="l">${m === "all" ? "<b>全部</b>" : MN[m]}</td><td>${s.open}</td><td>${f(s.avg_open)}</td><td>${f(s.ex_open)}</td><td>${s.closed}</td><td>${f(s.avg_closed)}</td><td>${f(s.ex_closed)}</td><td>${s.win == null ? "—" : s.win + "%"}</td><td>${s.beat == null ? "—" : s.beat + "%"}</td></tr>`; }).join("")}</table></div></div>`).join("");
   const op = (P.open || []).filter(p => p.rule === "B").sort((a, b) => (a.m > b.m) - (a.m < b.m) || (a.rank - b.rank));
-  $("#autoopen").innerHTML = op.length ? `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新价</th><th>净收益</th><th>同期指数</th><th>超额</th></tr>` +
+  $("#autoopen").innerHTML = op.length ? `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新价</th><th>HL 实时</th><th>净收益</th><th>同期指数</th><th>超额</th></tr>` +
     op.map(p => { const now = p.last ?? p.now, d = p.last_date ?? p.now_date, net = p.net ?? (now ? now / p.entry - 1 - 2 * ((P.cost || {})[p.m] ?? 0.003) : null);
       return `<tr><td class="l"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="l">${MN[p.m]}</td><td>${p.date}</td><td>${p.entry}</td>
-      <td>${now == null ? "—" : +(+now).toPrecision(6)}<div class="mu" style="font-size:11px">${d || ""}${p.now_live ? " 盘中" : d === p.date ? " 买入后还没开盘" : " 收盘"}</div></td>
+      <td>${now == null ? "—" : +(+now).toPrecision(6)}<div class="mu" style="font-size:11px">${d || ""}${p.now_live ? " 盘中" : " 交易所收盘"}</div></td>
+      <td>${p.hl == null ? '<span class="mu">—</span>' : `${+(+p.hl).toPrecision(6)}<div style="font-size:11px" class="${cls(p.hl_net)}">${pct(p.hl_net * 100)}${p.hl_warn ? ` <b style="color:var(--warn)">${p.hl_warn}</b>` : ""}</div>`}</td>
       <td class="${cls(net)}">${net == null ? "—" : pct(net * 100)}</td><td class="mu">${p.bench == null ? "—" : pct(p.bench * 100)}</td><td class="${cls(p.excess)}">${p.excess == null ? "—" : pct(p.excess * 100)}</td></tr>`; }).join("")
     : `<tr><td class="l mu">没有持仓。</td></tr>`;
   const cl = (P.closed || []).slice(-40).reverse();

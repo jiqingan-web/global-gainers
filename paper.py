@@ -149,6 +149,38 @@ def migrate():
             print("迁移：账本修正 %d 处（日期 12-19→12-18、假止损恢复、补净收益）" % n)
 
 
+HL_MIN_VOL = 1e5          # HL 股票永续 24 小时成交额门槛（美元）
+HL_MAX_DIFF = 0.3         # 和交易所收盘差 >30% 视为对错了（代码撞名/拆股），不用
+
+
+def hl_capture(ref_close):
+    """美股周末、盘后照常在 Hyperliquid（股票永续，7×24）和 IBKR 周末盘交易，但 TradingView 只给交易所收盘价。
+    这里取 HL 各 HIP-3 交易所里成交额最大的那份标记价，作为"HL 实时价"单独显示；开仓/止损仍按交易所收盘价。
+    ref_close: {代码: 交易所最新收盘} 用来剔除对不上的。→ 写 history/px/_hl.json {t, px:{代码:[价, 成交额, dex]}}"""
+    import urllib.request
+    def post(b):
+        req = urllib.request.Request("https://api.hyperliquid.xyz/info", json.dumps(b).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    best = {}
+    try:
+        for dx in [x["name"] for x in post({"type": "perpDexs"}) if x]:
+            m = post({"type": "metaAndAssetCtxs", "dex": dx})
+            for u, c in zip(m[0]["universe"], m[1]):
+                if u.get("isDelisted"):
+                    continue
+                n, px, vol = u["name"].split(":", 1)[-1], float(c.get("markPx") or 0), float(c.get("dayNtlVlm") or 0)
+                if px > 0 and vol >= HL_MIN_VOL and vol > best.get(n, [0, 0])[1]:
+                    best[n] = [px, round(vol), dx]
+    except Exception as e:
+        print("HL 实时价失败：%r" % e)
+        return None
+    out = {n: v for n, v in best.items() if n in ref_close and ref_close[n] and abs(v[0] / ref_close[n] - 1) <= HL_MAX_DIFF}
+    doc = {"t": time.strftime("%Y-%m-%d %H:%M", time.gmtime(time.time() + 8 * 3600)), "px": out}
+    _save(os.path.join(PXD, "_hl.json"), doc)
+    return doc
+
+
 def px_capture(results):
     """results: build.py 的 {(m, d, ck): res}"""
     tr = _load(os.path.join(PAPER, "tracked.json"), {})
@@ -185,6 +217,11 @@ def px_capture(results):
             os.remove(f)
     _save(os.path.join(PXD, "_status.json"), st)
     print("价格记录：", written or "无新交易日")
+    day, last = latest_px("us")
+    ref = {(tr.get(k) or {}).get("code") or k.split(":")[-1]: v[3] for k, v in last.items() if v and v[3]}
+    hl = hl_capture(ref)
+    if hl:
+        print("HL 实时价：%d 只美股" % len(hl["px"]))
     return written
 
 
@@ -302,6 +339,8 @@ def publish(led):
     """→ site/data/paper.json：每种玩法 × 每个市场的汇总（平均净收益、平均超额、胜率）+ 持仓（带最新价）/平仓"""
     st = _load(os.path.join(PXD, "_status.json"), {})
     lp = {m: latest_px(m) for m in g.MARKETS}
+    HL = _load(os.path.join(PXD, "_hl.json"), {})
+
     def slim(p):
         x = {k: p.get(k) for k in ("rule", "m", "sym", "code", "name", "rank", "ret90", "date", "entry", "last", "last_date",
                                    "days", "exit", "exit_date", "why", "net", "bench", "excess")}
@@ -311,6 +350,12 @@ def publish(led):
             if b and b[3]:
                 x["now"], x["now_date"] = b[3], day
                 x["now_live"] = bool((st.get(p["m"]) or {}).get("live")) and p["m"] != "crypto" and day == (st.get(p["m"]) or {}).get("day")
+                h = (HL.get("px") or {}).get(p.get("code")) if p["m"] == "us" else None
+                if h:                                    # HL 实时价（周末/盘后也在交易）：只显示和提醒，不触发止损
+                    x["hl"], x["hl_t"] = h[0], HL.get("t")
+                    x["hl_net"] = round(h[0] / p["entry"] - 1 - 2 * COST.get(p["m"], 0.003), 5)
+                    x["hl_warn"] = ("已碰 −5% 止损线" if h[0] <= p["entry"] * (1 + STOP) else
+                                    "已碰 +20% 止盈线" if h[0] >= p["entry"] * (1 + TAKE) else None) if p["rule"] == "B" else None
                 if x.get("net") is None and day == p["date"]:   # 还在买入当天：按最新价算，指数同日不变
                     x["net"] = round(b[3] / p["entry"] - 1 - 2 * COST.get(p["m"], 0.003), 5)
                     x["bench"], x["excess"] = 0.0, x["net"]
@@ -360,7 +405,8 @@ def publish_px():
         except Exception:
             pass
     _save(os.path.join(OUT, "px", "index.json"), {"days": idx, "fx": fx, "status": _load(os.path.join(PXD, "_status.json"), {}),
-                                                  "bench": BENCH, "cost": COST})
+                                                  "bench": BENCH, "cost": COST,
+                                                  "hl": _load(os.path.join(PXD, "_hl.json"), {})})
 
 
 def stale_markets(now=None):
