@@ -18,7 +18,14 @@
 .tw{overflow-x:auto}table.t{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
 .t th,.t td{padding:7px 8px;border-top:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .t th{color:var(--t3);font-weight:500;border-top:0}.t .l{text-align:left}
-.kt{padding:2px 6px!important;width:132px}.kt svg{display:block}
+.kt{padding:3px 6px!important;width:232px}.kt svg{display:block;cursor:zoom-in}
+.kg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.kcard{background:var(--s2);border:1px solid var(--line);border-radius:12px;padding:8px 10px 6px}
+.kcard .kh{display:flex;gap:8px;align-items:baseline;font-size:13px;flex-wrap:wrap}.kcard .kh .r{margin-left:auto;font-variant-numeric:tabular-nums}
+.kcard .kc{height:260px;margin-top:4px}.kcard .kn{font-size:11px;color:var(--t3);margin-top:2px}
+#kmod{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+#kmod.on{display:flex}#kmod .kcard{width:min(1000px,100%);background:var(--s1)}#kmod .kc{height:min(520px,70vh)}
+@media(max-width:900px){.kg{grid-template-columns:1fr}}
 .up{color:var(--up)}.dn{color:var(--down)}.mu{color:var(--t3)}
 .btn{border:1px solid var(--line);background:var(--s2);color:var(--t1);border-radius:8px;padding:4px 10px;font-size:12.5px;cursor:pointer}
 .btn:hover{border-color:var(--acc)}.btn.d{color:var(--down)}
@@ -42,8 +49,10 @@
     <div class="cards" id="mycards"></div>
     <div class="row"><b style="font-size:13px">持仓</b></div>
     <div class="tw"><table class="t" id="myopen"></table></div>
+    <div class="kg" id="mykopen"></div>
     <div class="row" style="margin-top:14px"><b style="font-size:13px">已平仓</b></div>
     <div class="tw"><table class="t" id="myclosed"></table></div>
+    <div class="kg" id="mykclosed"></div>
     <div class="row"><button class="btn" id="exp">导出</button><button class="btn" id="imp">导入</button><button class="btn d" id="clr">清空全部</button><input type="file" id="impf" accept=".json" style="display:none"></div>
   </div>
 
@@ -59,6 +68,8 @@
     <div class="tw"><table class="t" id="autoclosed"></table></div>
   </div>
 </div>
+<div id="kmod"><div class="kcard"><div class="kh"></div><div class="kc"></div><div class="kn"></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 <script src="common.js"></script>
 <script>
 mcNav("sim.html");
@@ -119,7 +130,7 @@ async function thumb(td) {
   if (all.length < 2) { td.innerHTML = '<span class="mu" style="font-size:11px">—</span>'; return; }
   let bi = all.findIndex(b => b.time >= info.date); if (bi < 0) bi = all.length - 1;
   const d = all.slice(Math.max(0, bi - 25), Math.max(0, bi - 25) + 45), i0 = d.findIndex(b => b.time >= info.date);
-  const W = 120, H = 34, n = d.length, step = W / Math.max(n, 30), bw = Math.max(1, step * 0.6);
+  const W = 220, H = 64, n = d.length, step = W / Math.max(n, 30), bw = Math.max(1.5, step * 0.65);
   const lo = Math.min(...d.map(b => b.low), info.entry), hi = Math.max(...d.map(b => b.high), info.entry);
   const Y = v => 2 + (hi - v) / ((hi - lo) || 1) * (H - 7);
   let g = `<line x1="0" x2="${W}" y1="${Y(info.entry).toFixed(1)}" y2="${Y(info.entry).toFixed(1)}" stroke="var(--acc)" stroke-width=".8" stroke-dasharray="2 2"/>`;
@@ -128,8 +139,54 @@ async function thumb(td) {
       `<rect x="${(x - bw / 2).toFixed(1)}" y="${Y(Math.max(b.open, b.close)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.8, Math.abs(Y(b.open) - Y(b.close))).toFixed(1)}" fill="${c}"/>`; });
   if (i0 >= 0) { const x = i0 * step + step / 2; g += `<path d="M${x - 3} ${H} L${x + 3} ${H} L${x} ${H - 4}Z" fill="var(--acc)"/>`; }
   if (info.exit && info.exit.date) { const j = d.findIndex(b => b.time >= info.exit.date); if (j >= 0) g += `<circle cx="${(j * step + step / 2).toFixed(1)}" cy="${Y(info.exit.px).toFixed(1)}" r="2" fill="#f5a524"/>`; }
-  td.innerHTML = `<a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(info.sym)}" target="_blank" title="${esc(info.code)} 日线：${d[0].time} ~ ${d.at(-1).time}；虚线 = 买入价 ${info.entry}；点开 TradingView"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${g}</svg></a>`;
+  td.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><title>${esc(info.code)} 日线 ${d[0].time} ~ ${d.at(-1).time}；虚线 = 买入价 ${info.entry}；点开看大图</title>${g}</svg>`;
+  td.querySelector("svg").onclick = () => openModal(td.dataset.kt);
 }
+// 正常大小的 K 线（lightweight-charts）：带价格轴，买入/卖出箭头，买入价、止损、止盈线，HL 实时价
+const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || "#888";
+const tvLink = info => `<a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(info.sym)}" target="_blank">TradingView ↗</a>`;
+async function drawK(el, nt, info, back) {
+  const data = await bars(info.m, info.sym, info.date);
+  if (data.length < 2 || !window.LightweightCharts) { el.innerHTML = `<div class="mu" style="padding:20px;font-size:12.5px">这只的历史 K 线还没补到（每小时补一批）。先看 ${tvLink(info)}</div>`; return; }
+  el.innerHTML = "";
+  const UP = "#e5484d", DN = "#30a46c";
+  const ch = LightweightCharts.createChart(el, { autoSize: true, layout: { background: { color: "transparent" }, textColor: cssv("--t2"), fontSize: 11 },
+    grid: { vertLines: { visible: false }, horzLines: { color: cssv("--line") } }, rightPriceScale: { borderColor: cssv("--line"), scaleMargins: { top: .08, bottom: .08 } },
+    timeScale: { borderColor: cssv("--line"), rightOffset: 3 }, localization: { dateFormat: "MM-dd" }, handleScroll: { mouseWheel: false }, handleScale: { mouseWheel: false } });
+  const cs = ch.addCandlestickSeries({ upColor: UP, downColor: DN, borderUpColor: UP, borderDownColor: DN, wickUpColor: UP, wickDownColor: DN });
+  cs.setData(data);
+  const at = d => (data.find(b => b.time >= d) || data.at(-1)).time;
+  const mk = [{ time: at(info.date), position: "belowBar", color: cssv("--acc"), shape: "arrowUp", text: "买" }];
+  if (info.exit && info.exit.date) mk.push({ time: at(info.exit.date), position: "aboveBar", color: "#f5a524", shape: "arrowDown", text: info.exit.why || "卖" });
+  cs.setMarkers(mk.sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  cs.createPriceLine({ price: +info.entry, color: cssv("--acc"), lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "买入" });
+  if (info.stop != null) cs.createPriceLine({ price: info.entry * (1 + info.stop / 100), color: DN, lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: "止损" });
+  if (info.take != null) cs.createPriceLine({ price: info.entry * (1 + info.take / 100), color: UP, lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: "止盈" });
+  const hl = info.m === "us" && HLP.px && HLP.px[info.code] ? HLP.px[info.code][0] : info.hl;
+  if (hl && !info.exit) cs.createPriceLine({ price: hl, color: "#8e4ec6", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: "HL" });
+  const bi = data.findIndex(b => b.time === at(info.date));
+  ch.timeScale().setVisibleLogicalRange({ from: Math.max(0, bi - back), to: data.length + 2 });
+  const st = (IDXG.status || {})[info.m] || {};
+  nt.innerHTML = `${data.at(-1).time.slice(5)} 最后一根${st.live && info.m !== "crypto" && st.day === data.at(-1).time ? "（盘中未收）" : ""} · 蓝虚线 买入价 · 绿/红点线 止损/止盈${hl && !info.exit ? " · 紫线 HL 实时" : ""} · 可拖动/缩放 · ${tvLink(info)}`;
+}
+function kHead(info, r) {
+  return `<b>${esc(info.code)}</b> <span class="mu">${esc(info.name || "")}</span> <span class="mu">${MN[info.m] || info.m} · ${info.date} 买 ${info.entry}${info.exit ? " → " + info.exit.date + " " + esc(info.exit.why || "卖") + " " + (+(+info.exit.px).toPrecision(6)) : ""}</span>` +
+    (r == null ? "" : `<span class="r ${cls(r)}">${pct(r * 100)}</span>`);
+}
+function kGrid(id, items) {
+  const box = $("#" + id);
+  box.innerHTML = items.map((x, i) => `<div class="kcard"><div class="kh">${kHead(KX[x.k], x.r)}</div><div class="kc"></div><div class="kn"></div></div>`).join("");
+  box.querySelectorAll(".kcard").forEach((c, i) => drawK(c.querySelector(".kc"), c.querySelector(".kn"), KX[items[i].k], 40));
+}
+function openModal(k) {
+  const m = $("#kmod"), info = KX[k]; if (!info) return;
+  m.querySelector(".kh").innerHTML = kHead(info) + `<span class="r"><button class="btn" id="kx">关闭</button></span>`;
+  m.querySelector(".kc").innerHTML = ""; m.querySelector(".kn").innerHTML = "";
+  m.classList.add("on");
+  drawK(m.querySelector(".kc"), m.querySelector(".kn"), info, 90);
+  $("#kx").onclick = () => m.classList.remove("on");
+}
+$("#kmod").onclick = e => { if (e.target.id === "kmod") e.currentTarget.classList.remove("on"); };
 function thumbs() { document.querySelectorAll("td.kt:not([data-done])").forEach(td => thumb(td)); }
 function hlCell(m, code, entry, stop, take, H) {
   const h = m === "us" && H && H.px ? H.px[code] : null;
@@ -154,10 +211,10 @@ async function renderMine() {
     ["浮动盈亏", `<span class="${cls(fl)}">${usd(fl)}</span>`], ["已实现盈亏", `<span class="${cls(real)}">${usd(real)}</span>`],
     ["已平仓胜率", closed.length ? Math.round(100 * wins / closed.length) + "%（" + closed.length + " 笔）" : "—"]]
     .map(([k, v]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
-  const head = `<tr><th class="l">标的</th><th class="l">日线</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>HL 实时</th><th>涨跌</th><th>盈亏</th><th>同期指数</th><th>超额</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
+  const head = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>HL 实时</th><th>涨跌</th><th>盈亏</th><th>同期指数</th><th>超额</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
   open.concat(closed).forEach(x => KX["my:" + x.o.id] = { m: x.o.m, sym: x.o.sym, code: x.o.code, name: x.o.name, date: x.o.date, entry: x.o.entry, stop: x.o.stop, take: x.o.take,
     exit: x.o.closed ? { date: x.r.d, px: x.r.px, why: x.r.st } : (x.r.st !== "持有" ? { date: x.r.d, px: x.r.px, why: x.r.st } : null) });
-  $("#myopen").innerHTML = open.length ? head + open.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="kt" data-kt="my:${x.o.id}"></td><td class="l">${MN[x.o.m] || x.o.m}</td>
+  $("#myopen").innerHTML = open.length ? head + open.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
     <td>${x.o.date}</td><td>${x.o.entry}</td><td>${+x.r.px.toPrecision(6)}<div class="mu" style="font-size:11px">${x.r.d}${x.r.live ? " 盘中" : " 交易所收盘"}</div></td>
     <td>${hlCell(x.o.m, x.o.code, x.o.entry, x.o.stop, x.o.take, HLP)}</td>
     <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td>
@@ -165,13 +222,14 @@ async function renderMine() {
     <td>${x.o.stop ?? "—"}% / +${x.o.take ?? "—"}%</td><td>${x.r.n}</td>
     <td><button class="btn" data-close="${x.o.id}">按最新价平仓</button> <button class="btn d" data-del="${x.o.id}">删除</button></td></tr>`).join("")
     : `<tr><td class="l mu">还没有持仓。去选股表点开一只股票，按「模拟买入 $1万」。</td></tr>`;
-  const head2 = `<tr><th class="l">标的</th><th class="l">日线</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>卖出日</th><th>卖出价</th><th>原因</th><th>净收益</th><th>盈亏</th><th>超额</th><th></th></tr>`;
-  $("#myclosed").innerHTML = closed.length ? head2 + closed.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="kt" data-kt="my:${x.o.id}"></td><td class="l">${MN[x.o.m] || x.o.m}</td>
+  const head2 = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>卖出日</th><th>卖出价</th><th>原因</th><th>净收益</th><th>盈亏</th><th>超额</th><th></th></tr>`;
+  $("#myclosed").innerHTML = closed.length ? head2 + closed.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
     <td>${x.o.date}</td><td>${x.o.entry}</td><td>${x.r.d}</td><td>${+x.r.px.toPrecision(6)}</td>
     <td><span class="tag ${x.r.st === "止损" ? "sl" : x.r.st === "止盈" ? "tp" : ""}">${x.r.st}</span></td>
     <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td><td class="${cls(x.r.ex)}">${x.r.ex == null ? "—" : pct(x.r.ex * 100)}</td>
     <td><button class="btn d" data-del="${x.o.id}">删除</button></td></tr>`).join("") : `<tr><td class="l mu">还没有平仓记录。</td></tr>`;
-  setTimeout(thumbs, 0);
+  kGrid("mykopen", open.map(x => ({ k: "my:" + x.o.id, r: x.r.net })));
+  kGrid("mykclosed", closed.map(x => ({ k: "my:" + x.o.id, r: x.r.net })));
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { if (confirm("删除这笔模拟记录？")) { S.orders = S.orders.filter(o => o.id !== b.dataset.del); save(); renderMine(); } });
   document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => {
     const x = open.find(y => y.o.id === b.dataset.close); if (!x) return;
