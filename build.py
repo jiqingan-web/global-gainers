@@ -161,6 +161,8 @@ try:
     paper.px_capture(results)
     paper.auto_sim(results)
     paper.publish_px()
+    import kline                                        # 模拟买入点开看 K 线：补历史日线（每只一次）+ 发布
+    print("K 线：补 %d 只、失败 %d 只" % kline.backfill(), "；发布 %d 个文件" % kline.publish())
 except Exception as e:
     import traceback; traceback.print_exc()
     paper_err.append("模拟买入数据更新失败：%s" % repr(e)[:60])
