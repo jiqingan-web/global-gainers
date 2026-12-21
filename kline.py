@@ -56,8 +56,9 @@ def fetch_one(m, sym, code):
     return None, None
 
 
-def backfill(budget=BUDGET):
+def backfill(budget=None):
     """→ (补了几只, 失败几只)"""
+    budget = BUDGET if budget is None else budget
     tr = P._load(os.path.join(P.PAPER, "tracked.json"), {})
     led = P._load(os.path.join(P.PAPER, "ledger.json"), {})
     fail = P._load(os.path.join(KD, "_fail.json"), {})
@@ -106,4 +107,4 @@ def publish():
 
 
 if __name__ == "__main__":
-    print(backfill(int(os.environ.get("K_BUDGET", BUDGET))), publish())
+    print(backfill(int(os.environ["K_BUDGET"]) if "K_BUDGET" in os.environ else None), publish())
