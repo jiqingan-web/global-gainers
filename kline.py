@@ -15,7 +15,7 @@ import gainers as g
 import paper as P
 
 KD = os.path.join(P.HIST, "k")
-BUDGET = 150
+BUDGET = 300
 RETRY_DAYS = 3
 
 
