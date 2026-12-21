@@ -210,6 +210,42 @@ def radar_news():
     return rd, html, short
 
 
+SMART = "https://jiqingan-web.github.io/smart-money-live/"
+
+
+def smart_news():
+    """聪明钱昨夜（2026-12-21）：读手机版看板的公开数据（不含私密部分），最多 3 行。
+    近 24 小时开仓/加仓/反手按币+方向合并（不含掉榜续盯钱包），取钱包数最多的 2 组 + 多空最一边倒的币；拿不到返回 ""。"""
+    try:
+        req = urllib.request.Request(SMART + "live.json", headers={"User-Agent": "Mozilla/5.0"})
+        d = json.loads(urllib.request.urlopen(req, timeout=20).read().decode())
+    except Exception as e:
+        print("聪明钱：没拿到 live.json", repr(e)[:80]); return ""
+    import time as _t
+    if _t.time() - (d.get("t") or 0) > 3 * 3600:
+        return '<div style="margin:6px 0;font-size:13px;color:%s">⚠️ 聪明钱手机版数据已超过 3 小时没更新</div>' % WARN
+    G = {}
+    for e in d.get("events", []):
+        if not any(k in e["kind"] for k in ("开", "加", "反手")) or e.get("srcs") == ["掉榜续盯"]:
+            continue
+        k = (e["coin"], 1 if "多" in e["kind"] else -1)
+        g = G.setdefault(k, {"w": set(), "sum": 0})
+        g["w"].add(e["addr"]); g["sum"] += e["dntl"]
+    top = sorted(G.items(), key=lambda kv: (-len(kv[1]["w"]), -kv[1]["sum"]))[:2]
+    usd = lambda v: "$%.0f万" % (v / 1e4) if v < 1e8 else "$%.2f亿" % (v / 1e8)
+    lines = ["%s %s：%d 个钱包、%s" % (c, "做多" if dr > 0 else "做空", len(g["w"]), usd(g["sum"])) for (c, dr), g in top]
+    cons = [x for x in (d.get("cons") or {}).get("", []) if x["nl"] + x["ns"] >= 8]
+    if cons:
+        b = max(cons, key=lambda x: abs(x["nl"] - x["ns"]) / (x["nl"] + x["ns"]))
+        lines.append("最一边倒：%s %s（%d 人对 %d 人）" % (b["coin"], "多" if b["nl"] > b["ns"] else "空", max(b["nl"], b["ns"]), min(b["nl"], b["ns"])))
+    if not lines:
+        lines = ["昨夜没有新开仓"]
+    return ('<div style="margin:6px 0 12px;padding:8px 10px;background:#f4f7fb;border-left:4px solid %s">'
+            '<b>聪明钱昨夜</b><div style="font-size:13px;margin-top:3px">%s</div>'
+            '<div style="font-size:12px;color:%s">只是信息，不是开单理由（跟单检验见看板"战绩"）</div>'
+            '<a href="%s" style="color:%s;font-size:13px">打开聪明钱看板 →</a></div>' % (ACC, "<br>".join(esc(x) for x in lines), MU, SMART, ACC))
+
+
 def send(token, title, content):
     body = json.dumps({"token": token, "title": title, "content": content, "template": "html"}).encode()
     req = urllib.request.Request("https://www.pushplus.plus/send", data=body, headers={"Content-Type": "application/json"})
@@ -268,6 +304,13 @@ def main():
     if msg and al:
         t, c = msg
         msg = (t, c.replace('</div>', '</div><div style="margin:6px 0;color:%s;font-size:13px">⚠️ 动量罗盘数据自检发现 %d 个问题（如：%s），榜单可能不完整，网页顶部可查看。</div>' % (WARN, len(al), esc(al[0])), 1))
+    try:
+        shtml = smart_news()
+    except Exception as e:
+        print("聪明钱段落失败：", repr(e)[:120]); shtml = ""
+    if msg and shtml:                            # 聪明钱昨夜（放在雷达下面）
+        t, c = msg
+        msg = (t, c.replace('</div>', '</div>' + shtml, 1))
     if msg and rd:                               # 合并成一条早报：雷达在上，涨幅榜在下
         t, c = msg
         msg = ("早报 %s｜雷达：%s｜%s" % (today[5:], rshort, t.split("：", 1)[-1]),
