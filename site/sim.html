@@ -19,13 +19,12 @@
 .t th,.t td{padding:7px 8px;border-top:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .t th{color:var(--t3);font-weight:500;border-top:0}.t .l{text-align:left}
 .kt{padding:3px 6px!important;width:232px}.kt svg{display:block;cursor:zoom-in}
-.kg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
 .kcard{background:var(--s2);border:1px solid var(--line);border-radius:12px;padding:8px 10px 6px}
 .kcard .kh{display:flex;gap:8px;align-items:baseline;font-size:13px;flex-wrap:wrap}.kcard .kh .r{margin-left:auto;font-variant-numeric:tabular-nums}
 .kcard .kc{height:260px;margin-top:4px}.kcard .kn{font-size:11px;color:var(--t3);margin-top:2px}
 #kmod{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
 #kmod.on{display:flex}#kmod .kcard{width:min(1000px,100%);background:var(--s1)}#kmod .kc{height:min(520px,70vh)}
-@media(max-width:900px){.kg{grid-template-columns:1fr}}
+td.ko{cursor:zoom-in}td.ko b{color:var(--acc);text-decoration:underline dotted;text-underline-offset:3px}td.ko:hover{background:color-mix(in srgb,var(--acc) 8%,transparent)}
 .up{color:var(--up)}.dn{color:var(--down)}.mu{color:var(--t3)}
 .btn{border:1px solid var(--line);background:var(--s2);color:var(--t1);border-radius:8px;padding:4px 10px;font-size:12.5px;cursor:pointer}
 .btn:hover{border-color:var(--acc)}.btn.d{color:var(--down)}
@@ -49,10 +48,8 @@
     <div class="cards" id="mycards"></div>
     <div class="row"><b style="font-size:13px">持仓</b></div>
     <div class="tw"><table class="t" id="myopen"></table></div>
-    <div class="kg" id="mykopen"></div>
     <div class="row" style="margin-top:14px"><b style="font-size:13px">已平仓</b></div>
     <div class="tw"><table class="t" id="myclosed"></table></div>
-    <div class="kg" id="mykclosed"></div>
     <div class="row"><button class="btn" id="exp">导出</button><button class="btn" id="imp">导入</button><button class="btn d" id="clr">清空全部</button><input type="file" id="impf" accept=".json" style="display:none"></div>
   </div>
 
@@ -173,11 +170,6 @@ function kHead(info, r) {
   return `<b>${esc(info.code)}</b> <span class="mu">${esc(info.name || "")}</span> <span class="mu">${MN[info.m] || info.m} · ${info.date} 买 ${info.entry}${info.exit ? " → " + info.exit.date + " " + esc(info.exit.why || "卖") + " " + (+(+info.exit.px).toPrecision(6)) : ""}</span>` +
     (r == null ? "" : `<span class="r ${cls(r)}">${pct(r * 100)}</span>`);
 }
-function kGrid(id, items) {
-  const box = $("#" + id);
-  box.innerHTML = items.map((x, i) => `<div class="kcard"><div class="kh">${kHead(KX[x.k], x.r)}</div><div class="kc"></div><div class="kn"></div></div>`).join("");
-  box.querySelectorAll(".kcard").forEach((c, i) => drawK(c.querySelector(".kc"), c.querySelector(".kn"), KX[items[i].k], 40));
-}
 function openModal(k) {
   const m = $("#kmod"), info = KX[k]; if (!info) return;
   m.querySelector(".kh").innerHTML = kHead(info) + `<span class="r"><button class="btn" id="kx">关闭</button></span>`;
@@ -186,6 +178,8 @@ function openModal(k) {
   drawK(m.querySelector(".kc"), m.querySelector(".kn"), info, 90);
   $("#kx").onclick = () => m.classList.remove("on");
 }
+document.addEventListener("click", e => { const c = e.target.closest("td.ko"); if (c) openModal(c.dataset.ko); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#kmod").classList.remove("on"); });
 $("#kmod").onclick = e => { if (e.target.id === "kmod") e.currentTarget.classList.remove("on"); };
 function thumbs() { document.querySelectorAll("td.kt:not([data-done])").forEach(td => thumb(td)); }
 function hlCell(m, code, entry, stop, take, H) {
@@ -211,10 +205,10 @@ async function renderMine() {
     ["浮动盈亏", `<span class="${cls(fl)}">${usd(fl)}</span>`], ["已实现盈亏", `<span class="${cls(real)}">${usd(real)}</span>`],
     ["已平仓胜率", closed.length ? Math.round(100 * wins / closed.length) + "%（" + closed.length + " 笔）" : "—"]]
     .map(([k, v]) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
-  const head = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>HL 实时</th><th>涨跌</th><th>盈亏</th><th>同期指数</th><th>超额</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
+  const head = `<tr><th class="l">标的</th><th class="l">日线</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>最新</th><th>HL 实时</th><th>涨跌</th><th>盈亏</th><th>同期指数</th><th>超额</th><th>止损/止盈</th><th>交易日</th><th></th></tr>`;
   open.concat(closed).forEach(x => KX["my:" + x.o.id] = { m: x.o.m, sym: x.o.sym, code: x.o.code, name: x.o.name, date: x.o.date, entry: x.o.entry, stop: x.o.stop, take: x.o.take,
     exit: x.o.closed ? { date: x.r.d, px: x.r.px, why: x.r.st } : (x.r.st !== "持有" ? { date: x.r.d, px: x.r.px, why: x.r.st } : null) });
-  $("#myopen").innerHTML = open.length ? head + open.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
+  $("#myopen").innerHTML = open.length ? head + open.map(x => `<tr><td class="l ko" data-ko="my:${x.o.id}"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="kt" data-kt="my:${x.o.id}"></td><td class="l">${MN[x.o.m] || x.o.m}</td>
     <td>${x.o.date}</td><td>${x.o.entry}</td><td>${+x.r.px.toPrecision(6)}<div class="mu" style="font-size:11px">${x.r.d}${x.r.live ? " 盘中" : " 交易所收盘"}</div></td>
     <td>${hlCell(x.o.m, x.o.code, x.o.entry, x.o.stop, x.o.take, HLP)}</td>
     <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td>
@@ -222,14 +216,13 @@ async function renderMine() {
     <td>${x.o.stop ?? "—"}% / +${x.o.take ?? "—"}%</td><td>${x.r.n}</td>
     <td><button class="btn" data-close="${x.o.id}">按最新价平仓</button> <button class="btn d" data-del="${x.o.id}">删除</button></td></tr>`).join("")
     : `<tr><td class="l mu">还没有持仓。去选股表点开一只股票，按「模拟买入 $1万」。</td></tr>`;
-  const head2 = `<tr><th class="l">标的</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>卖出日</th><th>卖出价</th><th>原因</th><th>净收益</th><th>盈亏</th><th>超额</th><th></th></tr>`;
-  $("#myclosed").innerHTML = closed.length ? head2 + closed.map(x => `<tr><td class="l"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="l">${MN[x.o.m] || x.o.m}</td>
+  const head2 = `<tr><th class="l">标的</th><th class="l">日线</th><th class="l">市场</th><th>买入日</th><th>买入价</th><th>卖出日</th><th>卖出价</th><th>原因</th><th>净收益</th><th>盈亏</th><th>超额</th><th></th></tr>`;
+  $("#myclosed").innerHTML = closed.length ? head2 + closed.map(x => `<tr><td class="l ko" data-ko="my:${x.o.id}"><b>${esc(x.o.code)}</b> <span class="mu">${esc(x.o.name || "")}</span></td><td class="kt" data-kt="my:${x.o.id}"></td><td class="l">${MN[x.o.m] || x.o.m}</td>
     <td>${x.o.date}</td><td>${x.o.entry}</td><td>${x.r.d}</td><td>${+x.r.px.toPrecision(6)}</td>
     <td><span class="tag ${x.r.st === "止损" ? "sl" : x.r.st === "止盈" ? "tp" : ""}">${x.r.st}</span></td>
     <td class="${cls(ret(x))}">${pct(ret(x) * 100)}</td><td class="${cls(ret(x))}">${usd(ret(x) * x.o.amt)}</td><td class="${cls(x.r.ex)}">${x.r.ex == null ? "—" : pct(x.r.ex * 100)}</td>
     <td><button class="btn d" data-del="${x.o.id}">删除</button></td></tr>`).join("") : `<tr><td class="l mu">还没有平仓记录。</td></tr>`;
-  kGrid("mykopen", open.map(x => ({ k: "my:" + x.o.id, r: x.r.net })));
-  kGrid("mykclosed", closed.map(x => ({ k: "my:" + x.o.id, r: x.r.net })));
+  setTimeout(thumbs, 0);
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { if (confirm("删除这笔模拟记录？")) { S.orders = S.orders.filter(o => o.id !== b.dataset.del); save(); renderMine(); } });
   document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => {
     const x = open.find(y => y.o.id === b.dataset.close); if (!x) return;
@@ -249,7 +242,7 @@ async function renderAuto() {
     op.map(p => { const now = p.last ?? p.now, d = p.last_date ?? p.now_date, net = p.net ?? (now ? now / p.entry - 1 - 2 * ((P.cost || {})[p.m] ?? 0.003) : null);
       const key = "a:" + p.rule + ":" + p.sym + ":" + p.date;
       KX[key] = { m: p.m, sym: p.sym, code: p.code, name: p.name, date: p.date, entry: p.entry, stop: p.rule === "B" ? -5 : null, take: p.rule === "B" ? 20 : null, exit: null, hl: p.hl };
-      return `<tr><td class="l"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="kt" data-kt="${key}"></td><td class="l">${MN[p.m]}</td><td>${p.date}</td><td>${p.entry}</td>
+      return `<tr><td class="l ko" data-ko="${key}"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="kt" data-kt="${key}"></td><td class="l">${MN[p.m]}</td><td>${p.date}</td><td>${p.entry}</td>
       <td>${now == null ? "—" : +(+now).toPrecision(6)}<div class="mu" style="font-size:11px">${d || ""}${p.now_live ? " 盘中" : " 交易所收盘"}</div></td>
       <td>${p.hl == null ? '<span class="mu">—</span>' : `${+(+p.hl).toPrecision(6)}<div style="font-size:11px" class="${cls(p.hl_net)}">${pct(p.hl_net * 100)}${p.hl_warn ? ` <b style="color:var(--warn)">${p.hl_warn}</b>` : ""}</div>`}</td>
       <td class="${cls(net)}">${net == null ? "—" : pct(net * 100)}</td><td class="mu">${p.bench == null ? "—" : pct(p.bench * 100)}</td><td class="${cls(p.excess)}">${p.excess == null ? "—" : pct(p.excess * 100)}</td></tr>`; }).join("")
@@ -258,7 +251,7 @@ async function renderAuto() {
   $("#autoclosed").innerHTML = cl.length ? `<tr><th class="l">玩法</th><th class="l">标的</th><th class="l">日线</th><th class="l">市场</th><th>买入日</th><th>卖出日</th><th>原因</th><th>净收益</th><th>超额</th></tr>` +
     cl.map(p => { const key = "c:" + p.rule + ":" + p.sym + ":" + p.date;
       KX[key] = { m: p.m, sym: p.sym, code: p.code, name: p.name, date: p.date, entry: p.entry, stop: p.rule === "B" ? -5 : null, take: p.rule === "B" ? 20 : null, exit: { date: p.exit_date, px: p.exit, why: p.why } };
-      return `<tr><td class="l">${p.rule}</td><td class="l"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="kt" data-kt="${key}"></td><td class="l">${MN[p.m]}</td>
+      return `<tr><td class="l">${p.rule}</td><td class="l ko" data-ko="${key}"><b>${esc(p.code)}</b> <span class="mu">${esc(p.name || "")}</span></td><td class="kt" data-kt="${key}"></td><td class="l">${MN[p.m]}</td>
     <td>${p.date}</td><td>${p.exit_date}</td><td><span class="tag ${p.why === "止损" ? "sl" : p.why === "止盈" ? "tp" : ""}">${p.why}</span></td><td class="${cls(p.net)}">${p.net == null ? "—" : pct(p.net * 100)}</td><td class="${cls(p.excess)}">${p.excess == null ? "—" : pct(p.excess * 100)}</td></tr>`; }).join("")
     : `<tr><td class="l mu">还没有平仓（玩法 A 要 60 个交易日后才第一次卖出）。</td></tr>`;
   const sk = P.skipped || [];
