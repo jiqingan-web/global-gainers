@@ -109,6 +109,20 @@ class TestMigrate(unittest.TestCase):
         self.assertEqual([p["sym"] for p in x["open"]], ["X"]); self.assertNotIn("exit", x["open"][0])
         self.assertAlmostEqual(x["closed"][0]["net"], -0.054)            # 加密那笔是真止损，补净收益
 
+    def test_duplicates_removed_and_detected(self):
+        import tempfile, json
+        d = tempfile.mkdtemp()
+        t = {"rule": "B", "m": "us", "sym": "X", "date": "2026-12-18", "entry": 10}
+        later = dict(t, date="2026-12-21")
+        led = {"open": [t, dict(t), later], "closed": [dict(t, sym="Y", exit=9.5, exit_date="2026-12-21", net=-.05)] * 2}
+        self.assertTrue(P.dup_trades(led))
+        json.dump(led, open(os.path.join(d, "ledger.json"), "w"))
+        with mock.patch.object(P, "PXD", d), mock.patch.object(P, "PAPER", d):
+            P.migrate(); P.migrate()
+        x = json.load(open(os.path.join(d, "ledger.json")))
+        self.assertEqual((len(x["open"]), len(x["closed"])), (2, 1))         # 不同日期的重买不动
+        self.assertEqual(P.dup_trades(x), ["B X 同时持有两笔"])                # 真出现就会报警
+
 
 if __name__ == "__main__":
     unittest.main()

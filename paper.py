@@ -96,6 +96,22 @@ def tv_ohlc(m, syms):
     return out
 
 
+def dup_trades(led):
+    """不变量：同一玩法、同一标的、同一买入日只能有一笔；同一玩法同一标的同时只能持有一笔 → 重复的说明列表"""
+    seen, held, out = set(), set(), []
+    for w in ("open", "closed"):
+        for p in led.get(w, []):
+            k = (p["rule"], p["sym"], p["date"])
+            if k in seen:
+                out.append("%s %s %s 买入记了两次" % k)
+            seen.add(k)
+            if w == "open":
+                if k[:2] in held:
+                    out.append("%s %s 同时持有两笔" % k[:2])
+                held.add(k[:2])
+    return out
+
+
 def migrate():
     """一次性修正（12-20）：周六 12-19 记下的股票价格其实是周五 12-18 的收盘 → 文件和账本日期改回 12-18。可重复运行。"""
     for m in SESS:
@@ -141,12 +157,22 @@ def migrate():
             led["closed"].remove(x)
             led["open"].append({k: v for k, v in x.items() if k not in ("exit", "exit_date", "why", "days", "net", "bench", "excess")})
             n += 1
+        seen = set()                                 # 12-22 修：恢复假止损时系统已按规则重买过，11 笔玩法 B 重复记账 → 每笔只留一份
+        for w in ("open", "closed"):
+            keep = []
+            for x in led.get(w, []):
+                k = (x["rule"], x["sym"], x["date"])
+                if x["date"] == "2026-12-18" and k in seen:
+                    n += 1
+                    continue
+                seen.add(k); keep.append(x)
+            led[w] = keep
         for x in led.get("closed", []):              # 老记录没有净收益：补上（没基准就不算超额）
             if x.get("net") is None and x.get("exit") and x.get("entry"):
                 x["net"] = round(x["exit"] / x["entry"] - 1 - 2 * COST.get(x["m"], 0.003), 5); n += 1
         if n:
             _save(p, led)
-            print("迁移：账本修正 %d 处（日期 12-19→12-18、假止损恢复、补净收益）" % n)
+            print("迁移：账本修正 %d 处（日期 12-19→12-18、假止损恢复、去重复、补净收益）" % n)
 
 
 HL_MIN_VOL = 1e5          # HL 股票永续 24 小时成交额门槛（美元）

@@ -167,6 +167,9 @@ except Exception as e:
     import traceback; traceback.print_exc()
     paper_err.append("模拟买入数据更新失败：%s" % repr(e)[:60])
 try:
+    dups = paper.dup_trades(json.load(open(os.path.join(paper.PAPER, "ledger.json"), encoding="utf-8")))
+    if dups:
+        paper_err.append("模拟买入重复记账 %d 处：%s" % (len(dups), "；".join(dups[:2])))
     for m, day, want in paper.stale_markets():
         paper_err.append("模拟买入：%s 最新价格停在 %s（应到 %s），≥2 个工作日没更新（节假日可忽略）" % (m, day, want))
 except Exception as e:
