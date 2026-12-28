@@ -24,7 +24,13 @@ class TestRbsum(unittest.TestCase):
         self.assertEqual(R.grade(flat, pos, pos), "不显著")
 
     def test_changes(self):
-        self.assertEqual(R.changes({"x": "可靠", "y": "不显著"}, {"x": "不显著", "y": "不稳"}), ["x：可靠 → 不显著"])
+        self.assertEqual(
+            R.changes(
+                {"x": "可靠", "y": "不显著", "z": "线索"},
+                {"x": "不显著", "y": "不稳", "z": "不显著"},
+            ),
+            ["x：可靠 → 不显著"],
+        )
 
     def test_annotate(self):
         d = {"a": {"b": st(2, 0.5, 4, blocks=10)}}

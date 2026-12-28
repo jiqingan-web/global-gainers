@@ -371,7 +371,12 @@ document.addEventListener("click",async e=>{const b=e.target.closest(".simbuy");
   date,entry,amt:10000,stop:isNaN(sl)?null:-Math.abs(sl),take:isNaN(tp)?null:Math.abs(tp),added:new Date().toISOString()});
  try{localStorage.setItem("mc-sim-v1",JSON.stringify(S));msg.innerHTML=`<span class="up">已买入 ${esc(row.it.code)} @ ${entry}（${date} 收盘价）</span>`}catch(err){msg.textContent="浏览器不允许保存（隐私模式？）"}});
 function renderWarn(){const el=$("#warnbar");const w=[];
- if(META&&META.alerts&&META.alerts.length)w.push(`<b>数据自检发现 ${META.alerts.length} 个问题</b>（本榜可能不完整）<span class="mu" style="font-size:12px" data-tip="${esc(META.alerts.join("<br>"))}"> · 悬停查看</span>`);
+ if(META&&META.alerts&&META.alerts.length){
+  const research=META.alerts.filter(a=>/^排名研究/.test(a));
+  const data=META.alerts.filter(a=>!/^排名研究/.test(a));
+  if(data.length)w.push(`<b>数据自检发现 ${data.length} 个问题</b>（本榜可能不完整）<span class="mu" style="font-size:12px" data-tip="${esc(data.join("<br>"))}"> · 悬停查看</span>`);
+  if(research.length)w.push(`<b>研究存档更新提示（${research.length} 条）</b>（不影响当前榜单完整性）<span class="mu" style="font-size:12px" data-tip="${esc(research.join("<br>"))}"> · 悬停查看</span>`);
+ }
  if(META&&META.fail&&META.fail.length)w.push(`本次有 ${META.fail.length} 个榜单没算出来，显示的是上一版：${esc(META.fail.slice(0,6).join("、"))}${META.fail.length>6?" 等":""}`);
  if(!BT||!BT.markets)w.push("历史回测数据没有加载，评分里的回测项和历史胜算暂时不可用");
  else if(BT.generated){const age=(Date.now()-new Date(BT.generated+"T00:00:00+08:00"))/864e5;if(age>10)w.push(`历史回测已 ${Math.floor(age)} 天没更新（${BT.generated}）`)}

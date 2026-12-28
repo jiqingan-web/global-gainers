@@ -111,11 +111,11 @@ def summarize(D):
 
 
 def changes(prev, cur):
-    """和上一版数据比：哪些检验的分级变了（重点：可靠↔其他）"""
+    """和上一版数据比：哪些检验的分级变了（只报涉及「可靠」的实质变化，避免边缘项在「线索↔不显著」之间来回晃动刷屏）"""
     out = []
     for k, g in cur.items():
         p = prev.get(k)
-        if p and p != g and ("可靠" in (p, g) or "线索" in (p, g)):
+        if p and p != g and "可靠" in (p, g):
             out.append("%s：%s → %s" % (k, p, g))
     return out
 
