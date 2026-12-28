@@ -228,7 +228,7 @@ tr.det td{padding:0;background:var(--s2);text-align:left;white-space:normal;heig
  <div class="brief" id="brief"></div>
  <div class="tools">
   <div class="seg" id="fm"></div>
-  <div class="seg" id="fd"><button data-v="30">1个月</button><button data-v="90" class="on">90天</button><button data-v="120">120天</button><button data-v="180">180天</button></div>
+  <div class="seg" id="fd"><button data-v="30">1个月</button><button data-v="90" class="on">90天</button><button data-v="120">120天</button><button data-v="180">180天</button><button data-v="365">1年</button><button data-v="730">2年</button><button data-v="1095">3年</button><button data-v="1825">5年</button></div>
   <div class="seg" id="fc" title="市值下限（加密货币另有门槛：市值≥3亿美元且24h成交≥1000万美元）"><button data-v="1e8">≥1亿$</button><button data-v="1e9" class="on">≥10亿$</button><button data-v="5e9">≥50亿$</button><button data-v="1e10">≥100亿$</button></div>
   <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="q" placeholder="搜索名称 / 代码 / 行业"></label>
   <span class="sp"></span>
@@ -252,6 +252,8 @@ tr.det td{padding:0;background:var(--s2);text-align:left;white-space:normal;heig
 <script>
 let D={lists:{}},R=null,BT=null;
 const M=["us","crypto","jp","cn","hk","kr","tw"],MN={us:"美股",crypto:"加密",jp:"日股",cn:"A股",hk:"港股",kr:"韩股",tw:"台股"};
+const PERIODS=[30,90,120,180,365,730,1095,1825];
+const dLabel=d=>({30:"1个月",365:"1年",730:"2年",1095:"3年",1825:"5年"}[d]||d+"天");
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pct=(v,d=1)=>v==null||isNaN(v)?"—":(v>=0?"+":"")+(Math.abs(v)>=1000?v.toFixed(0):v.toFixed(d))+"%";
@@ -308,7 +310,7 @@ function reasons(it,m,d,inLists){const why=[],wn=[],e=bt(m,d,"top"),g=sigOf(e),f
 
 /* ===== 组装行 ===== */
 function buildRows(d){const rows=[];M.forEach(m=>{const L=D.lists[m+"_"+d];if(!L)return;
-  L.items.forEach((it,i)=>{const inLists=[30,90,120,180].filter(p=>(D.lists[m+"_"+p]||{items:[]}).items.some(x=>x.symbol===it.symbol)).length;
+  L.items.forEach((it,i)=>{const inLists=PERIODS.filter(p=>(D.lists[m+"_"+p]||{items:[]}).items.some(x=>x.symbol===it.symbol)).length;
    const st=stateOf(it);rows.push({m,d,it,rank:i+1,inLists,state:st,score:score(it,m,d,inLists),odds:bt(m,d,"top")})})});return rows}
 
 /* ===== 视图状态 ===== */
@@ -382,7 +384,7 @@ function renderWarn(){const el=$("#warnbar");const w=[];
  else if(BT.generated){const age=(Date.now()-new Date(BT.generated+"T00:00:00+08:00"))/864e5;if(age>10)w.push(`历史回测已 ${Math.floor(age)} 天没更新（${BT.generated}）`)}
  const L=D.lists[(V.m==="all"?"us":V.m)+"_"+V.d];const dr=(L&&L.drops)||[];
  el.style.display=w.length||dr.length?"":"none";
- el.innerHTML=w.map(x=>`<div>⚠️ ${x}</div>`).join("")+(dr.length?`<div class="mu" style="font-size:12px" data-tip="${esc(dr.map(x=>`${x.code}：${x.why}${x.tv!=null?`（TradingView ${pct(x.tv)}）`:""}`).join("<br>"))}">本榜有 ${dr.length} 只候选因数据原因没计入（多为上市不足 ${V.d} 天）·悬停查看</div>`:"")}
+ el.innerHTML=w.map(x=>`<div>⚠️ ${x}</div>`).join("")+(dr.length?`<div class="mu" style="font-size:12px" data-tip="${esc(dr.map(x=>`${x.code}：${x.why}${x.tv!=null?`（TradingView ${pct(x.tv)}）`:""}`).join("<br>"))}">本榜有 ${dr.length} 只候选因数据原因没计入（多为上市不足 ${dLabel(V.d)}）·悬停查看</div>`:"")}
 function render(){renderBrief();renderBtNote();renderWarn();
  if(!Object.keys(D.lists).length){$("#tb").innerHTML=`<tr><td colspan="${COLS.length}" class="empty">正在加载最新数据…</td></tr>`;return}
  let rows=buildRows(V.d);
@@ -395,7 +397,7 @@ function render(){renderBrief();renderBtNote();renderWarn();
  if(V.state!=="all")rows=rows.filter(r=>r.state===V.state);
  const col=COLS.find(c=>c[1]===V.sort);if(col&&col[2])rows.sort((a,b)=>{const x=col[2](a),y=col[2](b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return-1;return(x>y?1:x<y?-1:0)*V.dir});
  $("#th0").innerHTML=`<tr class="grp"><th class="sticky" colspan="4" style="text-align:left;padding-left:12px">标的</th><th class="hide-m"></th><th colspan="2" class="gb">结论</th><th colspan="3" class="gb">表现</th><th colspan="2" class="gb">强度</th><th colspan="3" class="gb hide-m">基本面</th><th colspan="2" class="gb hide-m">历史与信号</th></tr><tr class="cols">`+
-  COLS.map(c=>`<th class="${c[3]} ${V.sort===c[1]&&c[1]?"sorted":""}" data-k="${c[1]}" ${c[0]==="涨幅"?"":""}>${c[0]==="涨幅"?(V.d===30?"1个月":V.d+" 天")+"涨幅":c[0]}${V.sort===c[1]&&c[1]?`<span class="ar">${V.dir<0?"▼":"▲"}</span>`:""}</th>`).join("")+`</tr>`;
+  COLS.map(c=>`<th class="${c[3]} ${V.sort===c[1]&&c[1]?"sorted":""}" data-k="${c[1]}" ${c[0]==="涨幅"?"":""}>${c[0]==="涨幅"?dLabel(V.d)+"涨幅":c[0]}${V.sort===c[1]&&c[1]?`<span class="ar">${V.dir<0?"▼":"▲"}</span>`:""}</th>`).join("")+`</tr>`;
  $("#th0").querySelectorAll("tr.cols th").forEach(th=>{const k=th.dataset.k;if(!k)return;th.onclick=()=>{if(V.sort===k)V.dir=-V.dir;else{V.sort=k;V.dir=k==="rank"||k==="state"?1:-1}render()}});
  const maxRet=Math.max(...rows.map(r=>r.it.ret||0),1);
  $("#tb").innerHTML=rows.length?rows.map(r=>{const it=r.it,s=it.sig||{},f=it.fin||{},P=it.periods||{},key=r.m+"|"+it.symbol,[st,sc,stip]=STATES[r.state];const isOpen=V.open===key;
@@ -423,7 +425,7 @@ function render(){renderBrief();renderBtNote();renderWarn();
      <label style="font-size:12px;color:var(--t3)">止损 <input class="simsl" type="number" value="-5" step="1" style="width:52px"> %</label>
      <label style="font-size:12px;color:var(--t3)">止盈 <input class="simtp" type="number" value="20" step="1" style="width:52px"> %</label>
      <a href="sim.html" style="font-size:12px;color:var(--acc2)">查看模拟持仓 →</a><span class="simmsg" style="font-size:12px"></span></div>
-   <h5>${r.d} 天走势 · 起点 ${esc(it.base_date||"")} → 今天　<span class="${it.ret<0?"dn":"up"} n" style="font-weight:700">${pct(it.ret)}</span>　现价 <b class="n">${px(it.price)}</b> ${esc(it.ccy||"")}</h5>${bigChart(it.spark)}</div>
+   <h5>${dLabel(r.d)}走势 · 起点 ${esc(it.base_date||"")} → 今天　<span class="${it.ret<0?"dn":"up"} n" style="font-weight:700">${pct(it.ret)}</span>　现价 <b class="n">${px(it.price)}</b> ${esc(it.ccy||"")}</h5>${bigChart(it.spark)}</div>
    <div><h5>为什么在这里</h5><div class="why">${why.map(x=>`<div class="ok">${ic("check")}<span>${esc(x)}</span></div>`).join("")||'<div style="color:var(--t3)">没有明显加分项</div>'}${wn.map(x=>`<div class="wn">${ic("alert")}<span>${esc(x)}</span></div>`).join("")}</div>
     <div class="btline"><b>状态：${st}</b> · ${stip}<br>${r.odds&&r.odds.mean!=null&&r.odds.n>=30?`该市场此榜单历史上，上榜后 60 天相对平均：中位数 <b class="${sigOf(r.odds)>0?"up":sigOf(r.odds)<0?"dn":""}">${pct(r.odds.med)}</b>，胜率 ${r.odds.win}%，平均 ${pct(r.odds.mean)}${tailOnly(r.odds)?"（平均靠少数暴涨撑起）":""}（样本 ${r.odds.n}）`:"历史样本不足"}</div></div>
    <div><h5>公司${it.name_en?` · <span style="color:var(--t2)">${esc(it.name_en)}</span>`:""}</h5><div class="biz">${esc(it.biz||"暂无简介")}</div>${it.news&&it.news.title?`<a class="newsl" href="${esc(it.news.url)}" target="_blank">${ic("news")}<span>${esc(it.news.title)}<br><small style="color:var(--t3)">${esc(it.news.date)}</small></span></a>`:""}

@@ -29,6 +29,17 @@ class TestRetSince(unittest.TestCase):
     def test_empty(self):
         self.assertEqual(g.ret_since([], 30), (None, None))
 
+    def test_multi_year_periods(self):
+        pts = series(1900, 1901, step=0.001)
+        for d in (365, 730, 1095, 1825):
+            v, base = g.ret_since(pts, d)
+            self.assertIsNotNone(v, msg=f"period {d} should have value")
+            self.assertAlmostEqual(v, (1.001 ** d - 1) * 100, places=0)
+        short = series(800, 801, step=0.001)
+        self.assertIsNotNone(g.ret_since(short, 730)[0])
+        self.assertEqual(g.ret_since(short, 1095), (None, None))
+        self.assertEqual(g.ret_since(short, 1825), (None, None))
+
 
 class TestExtreme(unittest.TestCase):
     def test_extreme_only_in_window(self):
@@ -66,6 +77,13 @@ class TestHistoryStatus(unittest.TestCase):
         g.okx_hist = lambda b: series(300, 301)              # OKX 历史更长 → 选它
         g.kraken_hist = lambda b: (_ for _ in ()).throw(IOError("x"))
         pts, src, st = g.history("crypto", {"tv": "C:ABCUSD", "name": "ABCUSD", "base_currency": "ABC", "close": None})
+        self.assertEqual((src, st), ("OKX", "ok"))
+
+    def test_crypto_keeps_searching_for_5y(self):
+        g.binance_hist = lambda b: series(400, 401)          # 超过 1 年但不足 5 年，继续试别家
+        g.okx_hist = lambda b: series(1900, 1901)            # OKX 有 5 年以上 → 选它
+        g.kraken_hist = lambda b: series(700, 701)
+        pts, src, st = g.history("crypto", {"tv": "C:OLDUSD", "name": "OLDUSD", "base_currency": "OLD", "close": None})
         self.assertEqual((src, st), ("OKX", "ok"))
 
     def test_crypto_tiny_price_yahoo_rejected(self):

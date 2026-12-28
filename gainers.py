@@ -21,7 +21,8 @@ MARKETS = {
     "kr":     {"name": "韩国股市", "tv": "korea",    "ccy": "KRW", "ex": ["KRX"]},
     "tw":     {"name": "台湾股市", "tv": "taiwan",   "ccy": "TWD", "ex": ["TWSE", "TPEX"]},
 }
-PERF_COL = {30: "Perf.1M", 90: "Perf.3M", 180: "Perf.6M"}
+PERIODS = (30, 90, 120, 180, 365, 730, 1095, 1825)
+PERF_COL = {30: "Perf.1M", 90: "Perf.3M", 180: "Perf.6M", 365: "Perf.Y", 1095: "Perf.3Y", 1825: "Perf.5Y"}
 FX_FALLBACK = {"USD": 1, "JPY": 155, "CNY": 7.2, "HKD": 7.8, "KRW": 1400, "TWD": 32}
 
 _cache = {}
@@ -73,7 +74,7 @@ def fx_rate(ccy):
     return v
 
 # ---------- TradingView 初筛 ----------
-COLS = ["name", "description", "close", "Perf.1M", "Perf.3M", "Perf.6M", "exchange", "currency"]
+COLS = ["name", "description", "close", "Perf.1M", "Perf.3M", "Perf.6M", "Perf.Y", "Perf.3Y", "Perf.5Y", "exchange", "currency"]
 FIN_COLS = ["industry.tr", "sector.tr", "total_revenue_yoy_growth_fq", "net_income_yoy_growth_fq",
             "net_income_fq", "fiscal_period_current", "total_revenue_yoy_growth_ttm", "net_income_yoy_growth_ttm"]
 CRYPTO_MIN_CAP = 3e8      # 加密货币：市值至少 3 亿美元
@@ -84,7 +85,7 @@ CRYPTO_EXCLUDE = {"stablecoins", "asset-backed-stablecoins", "fiat-stablecoins",
 def tv_scan(mkey, sort_col, min_cap_usd, n, tickers=None):
     m = MARKETS[mkey]
     if mkey == "crypto":
-        cols = COLS[:6] + ["exchange", "base_currency", "market_cap_calc", "crypto_common_categories", "24h_vol_cmc"]
+        cols = COLS[:9] + ["exchange", "base_currency", "market_cap_calc", "crypto_common_categories", "24h_vol_cmc"]
         flt = [{"left": "market_cap_calc", "operation": "egreater", "right": max(min_cap_usd, CRYPTO_MIN_CAP)},
                {"left": "24h_vol_cmc", "operation": "egreater", "right": CRYPTO_MIN_VOL},
                {"left": sort_col, "operation": "nempty"}]
@@ -139,10 +140,12 @@ def yahoo_symbol(mkey, r):
 
 def yahoo_hist(sym):
     d, err = None, None
+    now = int(time.time())
+    p1 = now - 1860 * 86400                                # 约 5.1 年日线，覆盖 1/2/3/5 年榜单并留周末节假日缓冲
     for i, host in enumerate(("query1", "query2", "query1")):
         try:
-            d = http_json("https://%s.finance.yahoo.com/v8/finance/chart/%s?range=1y&interval=1d"
-                          % (host, urllib.parse.quote(sym)))
+            d = http_json("https://%s.finance.yahoo.com/v8/finance/chart/%s?period1=%d&period2=%d&interval=1d"
+                          % (host, urllib.parse.quote(sym), p1, now))
             break
         except urllib.error.HTTPError as e:
             err = e
@@ -171,19 +174,31 @@ def _close_time(open_ts):
 
 def binance_hist(base):
     # api.binance.com 拒绝美国 IP（GitHub Actions 在美国）→ 用币安官方公开行情镜像 data-api.binance.vision
-    d = http_json("https://data-api.binance.vision/api/v3/klines?symbol=%sUSDT&interval=1d&limit=400" % base)
-    return [(_close_time(k[0] / 1000), float(k[4])) for k in d]
+    # 单次最多 1000 根，向前翻 2 页 ≈ 2000 天（覆盖 5 年 + 缓冲）
+    out, end_param = [], ""
+    for _ in range(2):
+        d = http_json("https://data-api.binance.vision/api/v3/klines?symbol=%sUSDT&interval=1d&limit=1000%s" % (base, end_param))
+        if not d:
+            break
+        out = [(_close_time(k[0] / 1000), float(k[4])) for k in d] + out
+        if len(d) < 1000:
+            break
+        end_param = "&endTime=%d" % (int(d[0][0]) - 1)
+    return out
 
 
 def okx_hist(base):
     out = []
     after = ""
-    for _ in range(4):                                   # 每次最多 100 根，翻 4 页 ≈ 400 天
+    cutoff = (time.time() - 1860 * 86400) * 1000
+    for _ in range(20):                                  # 每次最多 100 根，最多翻 20 页 ≈ 2000 天，够 5 年即停
         d = http_json("https://www.okx.com/api/v5/market/history-candles?instId=%s-USDT&bar=1Dutc&limit=100%s" % (base, after))
         rows = d.get("data") or []
         if not rows:
             break
         out += [(_close_time(int(k[0]) / 1000), float(k[4])) for k in rows]
+        if int(rows[-1][0]) <= cutoff:
+            break
         after = "&after=%s" % rows[-1][0]
     return sorted(out)
 
@@ -230,8 +245,8 @@ def history(mkey, r):
         if mkey == "crypto" and result[0] and pts[0][0] >= result[0][0][0]:
             continue                                     # 加密：已有更长历史的数据源，这个不要
         result, status = (pts, src), "ok"
-        if mkey != "crypto" or pts[0][0] <= time.time() - 190 * 86400:
-            break                                        # 加密：某交易所上市晚（如 VVV）时，继续试别家，取历史最长的
+        if mkey != "crypto" or pts[0][0] <= time.time() - 1840 * 86400:
+            break                                        # 加密：某交易所上市晚（如 VVV）或历史不够 5 年时，继续试别家，取历史最长的
     out = (result[0], result[1], status)
     cache_put(key, list(out))
     return out
@@ -875,9 +890,10 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
         v = cache_get(ck, 300)
         if v:
             return v
-    if days == 120:
-        a, total = tv_scan(mkey, "Perf.3M", min_cap_usd, 70)
-        b, _ = tv_scan(mkey, "Perf.6M", min_cap_usd, 70)
+    if days in (120, 730):
+        c1, c2 = ("Perf.3M", "Perf.6M") if days == 120 else ("Perf.Y", "Perf.3Y")
+        a, total = tv_scan(mkey, c1, min_cap_usd, 70)
+        b, _ = tv_scan(mkey, c2, min_cap_usd, 70)
         seen, cands = set(), []
         for r in a + b:
             if r["tv"] not in seen:
@@ -892,7 +908,7 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
         have = {r["tv"] for r in cands}
         extra = [t for t in want if t not in have]
         if extra:
-            sort_col = "Perf.6M" if days == 180 else "Perf.3M" if days in (90, 120) else "Perf.1M"
+            sort_col = PERF_COL.get(days) or ("Perf.3Y" if days == 730 else "Perf.3M")
             more, _ = tv_scan(mkey, sort_col, min_cap_usd, len(extra), tickers=extra)
             cands += [r for r in more if r["tv"] not in have]
     except Exception:
@@ -920,7 +936,7 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
                 return r[PERF_COL[p]], None, "tv_fallback"
             return v, base, None
 
-        for p in (30, 90, 120, 180):
+        for p in PERIODS:
             v, _, how = one(p)
             item["periods"][str(p)] = v
             if how in ("tv_fallback", "extreme_tv"):
@@ -947,7 +963,7 @@ def top_list(mkey, days, min_cap_usd, fresh=False):
     with ThreadPoolExecutor(max_workers=8) as ex:
         items = list(ex.map(work, cands))
     drops = [{"symbol": i["symbol"], "code": i["code"], "why": i["drop"],
-              "tv": (lambda v: None if v is None else round(v, 1))(i["_r"].get(PERF_COL.get(days, "Perf.6M")))}
+              "tv": (lambda v: None if v is None else round(v, 1))(i["_r"].get(PERF_COL.get(days, "Perf.3Y" if days == 730 else "Perf.6M")))}
              for i in items if i.get("ret") is None and "drop" in i and not is_stable(mkey, i)]
     items = [i for i in items if i.get("ret") is not None and not is_stable(mkey, i)]
     items.sort(key=lambda i: i["ret"], reverse=True)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """GitHub Actions 每小时运行：
-1) 把 7 个市场 × 4 个周期 × 2 档市值的前十算好，写到 site/data/；
+1) 把 7 个市场 × 8 个周期（30/90/120/180 天、1/2/3/5 年）× 4 档市值的前十算好，写到 site/data/；
 2) 读写 history/snap/YYYY-MM-DD.json 每日快照（全市场 RS + 各榜前十），用于在榜天数、新上榜、7/30 天 RS 变化。"""
 import glob, json, os, sys, time
 import gainers as g
@@ -32,7 +32,7 @@ snap = {}
 results = {}
 t0 = time.time()
 for m in markets:
-    for d in (30, 90, 120, 180):
+    for d in g.PERIODS:
         for ck, cap in CAPS.items():
             name = "%s_%d_%s.json" % (m, d, ck)
             try:
@@ -114,7 +114,7 @@ if os.path.exists(rb):                                     # 结论由 rbsum 按
         shutil.copy(rb, os.path.join(OUT, "rankbt.json"))
         rb_alerts = ["排名研究结论生成失败：%s" % repr(e)[:60]]
 
-# 选股表用的整表数据：每档市值一个文件，含 7 个市场 × 4 个周期
+# 选股表用的整表数据：每档市值一个文件，含 7 个市场 × 8 个周期
 KEEP = ["symbol", "code", "name", "name_en", "ret", "price", "ccy", "biz", "tags", "sigtags", "sig", "fin", "cap_usd", "vol_usd",
         "news", "periods", "spark", "base_date", "base_price", "approx"]
 for ck in CAPS:
